@@ -5,60 +5,123 @@ import 'package:http/http.dart' as http;
 import '../../../core/network/api_config.dart';
 import '../../../core/network/api_session.dart';
 
-class HomeDashboardData {
-  final List<int> workoutsByDay;
-  final List<String> stagnatedExercises;
-  const HomeDashboardData({
-    this.workoutsByDay = const [0, 0, 0, 0, 0, 0, 0],
-    this.stagnatedExercises = const [],
+class WeeklyDay {
+  const WeeklyDay({
+    this.planned = 0,
+    this.completed = 0,
+    this.paused = 0,
+    this.cancelled = 0,
   });
+
+  final int planned;
+  final int completed;
+  final int paused;
+  final int cancelled;
+
+  WeeklyDay withSession(String? status) => switch (status) {
+    'COMPLETED' => WeeklyDay(
+      planned: planned + 1,
+      completed: completed + 1,
+      paused: paused,
+      cancelled: cancelled,
+    ),
+    'PAUSED' => WeeklyDay(
+      planned: planned,
+      completed: completed,
+      paused: paused + 1,
+      cancelled: cancelled,
+    ),
+    'CANCELLED' => WeeklyDay(
+      planned: planned,
+      completed: completed,
+      paused: paused,
+      cancelled: cancelled + 1,
+    ),
+    _ => WeeklyDay(
+      planned: planned + 1,
+      completed: completed,
+      paused: paused,
+      cancelled: cancelled,
+    ),
+  };
+}
+
+class HomeDashboardData {
+  const HomeDashboardData({
+    required this.days,
+    this.suggestions,
+    this.suggestionsUnavailable = false,
+  });
+
+  final List<WeeklyDay> days;
+  final List<Map<String, dynamic>>? suggestions;
+  final bool suggestionsUnavailable;
+
+  int get completed => days.fold(0, (sum, day) => sum + day.completed);
+  int get planned => days.fold(0, (sum, day) => sum + day.planned);
 }
 
 class HomeDashboardRepository {
-  final http.Client? client;
   HomeDashboardRepository({this.client});
+
+  final http.Client? client;
+
   Future<HomeDashboardData> load(DateTime weekStart) async {
     final transport = client ?? http.Client();
     try {
-      final results = await Future.wait([
-        transport.get(
-          Uri.parse('${ApiConfig.baseUrl}/quests'),
-          headers: ApiSession.headers,
-        ),
-        transport.get(
-          Uri.parse('${ApiConfig.baseUrl}/progression'),
-          headers: ApiSession.headers,
-        ),
-      ]).timeout(const Duration(seconds: 10));
-      if (results.any((r) => r.statusCode != 200)) {
-        throw Exception('No se pudo actualizar el resumen semanal.');
-      }
-      final counts = List<int>.filled(7, 0);
-      for (final raw in jsonDecode(results[0].body) as List<dynamic>) {
-        final quest = raw as Map<String, dynamic>;
-        if (quest['status'] != 'COMPLETED' || quest['completedAt'] == null) {
-          continue;
-        }
-        final completed = DateTime.tryParse(quest['completedAt'] as String)
-            ?.toLocal();
-        if (completed == null) continue;
-        final day = DateTime(completed.year, completed.month, completed.day);
-        // Calendar dates rather than duration avoid daylight-saving day lengths.
+      final requests = await Future.wait([
+        _get('/quests', transport),
+        _get(
+          '/progression',
+          transport,
+        ).then<Object?>((value) => value, onError: (Object _) => null),
+      ]);
+      final counts = List<WeeklyDay>.filled(7, const WeeklyDay());
+      for (final quest
+          in (requests[0] as List).whereType<Map<String, dynamic>>()) {
+        final status = quest['status'] as String?;
+        final scheduled = DateTime.tryParse(
+          quest['scheduledDate'] as String? ?? '',
+        );
+        final historical = status == 'COMPLETED'
+            ? DateTime.tryParse(quest['completedAt'] as String? ?? '')
+                  ?.toLocal()
+            : null;
+        final day = scheduled ?? historical;
+        if (day == null) continue;
         final offset = DateTime.utc(day.year, day.month, day.day)
             .difference(
               DateTime.utc(weekStart.year, weekStart.month, weekStart.day),
             )
             .inDays;
-        if (offset >= 0 && offset < 7) counts[offset]++;
+        if (offset >= 0 && offset < 7) {
+          counts[offset] = counts[offset].withSession(status);
+        }
       }
-      final progression = jsonDecode(results[1].body) as Map<String, dynamic>;
+      final progression = requests[1] as Map<String, dynamic>?;
       return HomeDashboardData(
-        workoutsByDay: counts,
-        stagnatedExercises: (progression['stagnatedExercises'] as List<dynamic>)
-            .cast<String>(),
+        days: counts,
+        suggestions: (progression?['suggestions'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList(),
+        suggestionsUnavailable:
+            progression == null || progression['aiAvailable'] == false,
       );
     } finally {
       if (client == null) transport.close();
     }
+  }
+
+  Future<Object?> _get(String path, http.Client transport) async {
+    final response = await transport
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}$path'),
+          headers: ApiSession.headers,
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw StateError('No se pudo actualizar el resumen semanal.');
+    }
+    return jsonDecode(response.body);
   }
 }

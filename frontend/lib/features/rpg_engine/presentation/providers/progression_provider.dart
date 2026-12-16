@@ -38,7 +38,6 @@ class ProgressionProvider extends ChangeNotifier {
   String? suggestionError;
   String? planningError;
   String? inboxActionError;
-  String? get error => overview.problem ?? planningError ?? suggestionError;
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -71,10 +70,6 @@ class ProgressionProvider extends ChangeNotifier {
   Future<void> loadMessages() {
     inboxActionError = null;
     return _load(inbox, repository.messages);
-  }
-
-  Future<void> load() async {
-    await Future.wait([loadSummary(), loadMessages()]);
   }
 
   Future<Map<String, dynamic>?> recommend({
