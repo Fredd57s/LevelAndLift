@@ -1,0 +1,11 @@
+spring:
+  jpa:
+    properties:
+      hibernate.jdbc.batch_size: 25
+      hibernate.order_inserts: true
+  flyway:
+    # Adopt the existing Level & Lift schema before applying incremental changes.
+    baseline-on-migrate: true
+    baseline-version: 0
+    clean-disabled: true
+    locations: classpath:db/migration/{vendor}

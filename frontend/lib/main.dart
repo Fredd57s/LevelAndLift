@@ -1,0 +1,47 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'app/app_router.dart';
+import 'core/network/connection_diagnostics.dart';
+import 'features/ai_chat/presentation/ai_chat_provider.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
+import 'features/rpg_engine/presentation/providers/rpg_provider.dart';
+
+void main() {
+  if (kDebugMode) unawaited(checkBackendConnection());
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => RpgProvider()),
+        ChangeNotifierProvider(
+          create: (context) => AiChatProvider(
+            context.read<AuthProvider>(),
+          ),
+        ),
+      ],
+      child: const LevelAndLiftApp(),
+    ),
+  );
+}
+
+class LevelAndLiftApp extends StatelessWidget {
+  const LevelAndLiftApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Level & Lift',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        primarySwatch: Colors.deepPurple,
+        fontFamily: 'Roboto',
+      ),
+      onGenerateRoute: (settings) => AppRouter.generate(context, settings),
+    );
+  }
+}

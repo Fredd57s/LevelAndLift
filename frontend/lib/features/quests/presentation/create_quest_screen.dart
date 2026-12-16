@@ -1,0 +1,467 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/network/training_api.dart';
+import '../../../core/widgets/custom_nav_bar.dart';
+import '../data/training_repository.dart';
+
+class CreateQuestScreen extends StatefulWidget {
+  final Map<String, dynamic>? initialQuest;
+  final TrainingRepository? repository;
+  const CreateQuestScreen({super.key, this.initialQuest, this.repository});
+  @override
+  State<CreateQuestScreen> createState() => _CreateQuestScreenState();
+}
+
+class _Target {
+  final name = TextEditingController();
+  final sets = TextEditingController(text: '3');
+  final reps = TextEditingController(text: '10');
+  final weight = TextEditingController(text: '0');
+  void dispose() {
+    name.dispose();
+    sets.dispose();
+    reps.dispose();
+    weight.dispose();
+  }
+}
+
+class _CreateQuestScreenState extends State<CreateQuestScreen> {
+  final _title = TextEditingController();
+  final _targets = <_Target>[_Target()];
+  final _form = GlobalKey<FormState>();
+  bool _saving = false;
+  bool _dirty = false;
+  DateTime _date = DateTime.now();
+  DateTime _end = DateTime.now().add(const Duration(days: 27));
+  final Set<int> _weekdays = {DateTime.now().weekday};
+  final Set<String> _dates = {};
+  int _mode = 0;
+  int _interval = 1;
+  bool _futureSeries = false;
+  String _requestKey = newRequestKey();
+  String? _lastPayload;
+  bool get _editing => widget.initialQuest != null;
+  bool get _hasExecution =>
+      ((widget.initialQuest?['exercises'] as List?) ?? []).any(
+        (e) =>
+            (e['completedSets'] as num) > 0 ||
+            (e['completedReps'] as num) > 0 ||
+            (e['completedWeightKg'] as num) > 0,
+      );
+  late final TrainingRepository _repository =
+      widget.repository ?? TrainingRepository();
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    final q = widget.initialQuest;
+    if (q != null) {
+      _title.text = q['title'] as String;
+      _date = DateTime.parse(q['scheduledDate'] as String);
+      for (final t in _targets) {
+        t.dispose();
+      }
+      _targets.clear();
+      for (final e in q['exercises'] as List) {
+        final t = _Target();
+        t.name.text = e['name'] as String;
+        t.sets.text = '${e['targetSets']}';
+        t.reps.text = '${e['targetReps']}';
+        t.weight.text = '${e['targetWeightKg']}';
+        _targets.add(t);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    for (final t in _targets) {
+      t.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<bool> _confirmLeave() async {
+    if (_saving) return false;
+    if (!_dirty) return true;
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('¿Salir sin guardar?'),
+            content: const Text('Los cambios de esta misión se perderán.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Seguir editando'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Salir'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  void _markDirty() {
+    if (!_dirty) setState(() => _dirty = true);
+  }
+
+  Future<void> _requestBack() async {
+    if (!await _confirmLeave() || !mounted) return;
+    setState(() => _dirty = false);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final body = <String, dynamic>{
+        'title': _title.text.trim(),
+        'exercises': _targets
+            .map(
+              (t) => {
+                'name': t.name.text.trim(),
+                'sets': int.parse(t.sets.text),
+                'reps': int.parse(t.reps.text),
+                'weightKg': double.parse(t.weight.text.replaceAll(',', '.')),
+              },
+            )
+            .toList(),
+      };
+      final date = _date.toIso8601String().substring(0, 10);
+      if (_editing) {
+        body.addAll({
+          'questId': widget.initialQuest!['questId'],
+          'date': date,
+          'futureSeries': _futureSeries,
+          'cancel': false,
+        });
+        if (_hasExecution) body.remove('exercises');
+        await _repository.change(body);
+      } else {
+        if (_mode == 2) {
+          body.addAll({
+            'start': date,
+            'end': _end.toIso8601String().substring(0, 10),
+            'weekdays': _weekdays.toList()..sort(),
+            'intervalWeeks': _interval,
+          });
+        } else {
+          if (_mode == 1 && _dates.isEmpty) {
+            throw const TrainingApiException('Selecciona al menos una fecha');
+          }
+          body['dates'] = _mode == 1 ? (_dates.toList()..sort()) : [date];
+        }
+        final payload = jsonEncode(body);
+        if (_lastPayload != payload) {
+          _requestKey = newRequestKey();
+          _lastPayload = payload;
+        }
+        body['requestKey'] = _requestKey;
+        await _repository.schedule(body);
+      }
+      if (mounted) {
+        setState(() {
+          _dirty = false;
+          _saving = false;
+        });
+        await WidgetsBinding.instance.endOfFrame;
+        if (mounted) Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String? _integer(String? value, int max) {
+    final n = int.tryParse(value ?? '');
+    return n == null || n < 1 || n > max ? 'Entre 1 y $max' : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_dirty && !_saving,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop) _requestBack();
+    },
+    child: Scaffold(
+      bottomNavigationBar: IgnorePointer(
+        ignoring: _saving,
+        child: CustomNavBar(
+          currentIndex: 1,
+          isTopLevel: false,
+          beforeNavigate: _confirmLeave,
+        ),
+      ),
+      appBar: AppBar(
+        title: Text(_editing ? 'Editar sesión' : 'Nueva planificación'),
+        leading: const BackButton(),
+      ),
+      body: Form(
+        key: _form,
+        onChanged: _markDirty,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            TextFormField(
+              controller: _title,
+              maxLength: 120,
+              decoration: const InputDecoration(
+                labelText: 'Nombre de la rutina',
+              ),
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Introduce un nombre' : null,
+            ),
+            if (!_editing)
+              DropdownButtonFormField<int>(
+                initialValue: _mode,
+                decoration: const InputDecoration(labelText: 'Programación'),
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Un día')),
+                  DropdownMenuItem(value: 1, child: Text('Varias fechas')),
+                  DropdownMenuItem(value: 2, child: Text('Repetir por semana')),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() {
+                        _mode = v ?? 0;
+                        _dirty = true;
+                      }),
+              ),
+            ListTile(
+              title: Text(
+                _mode == 2
+                    ? 'Fecha inicial'
+                    : _mode == 1
+                    ? 'Añadir fecha'
+                    : 'Fecha de entrenamiento',
+              ),
+              subtitle: Text(_date.toIso8601String().substring(0, 10)),
+              trailing: const Icon(Icons.calendar_month),
+              onTap: _saving
+                  ? null
+                  : () async {
+                      final today = DateTime.now();
+                      final selected = await showDatePicker(
+                        context: context,
+                        initialDate: _date,
+                        firstDate: DateTime(today.year, today.month, today.day),
+                        lastDate: DateTime(
+                          today.year + 1,
+                          today.month,
+                          today.day,
+                        ),
+                      );
+                      if (selected != null && mounted) {
+                        setState(() {
+                          _date = selected;
+                          if (_mode == 1) {
+                            _dates.add(
+                              selected.toIso8601String().substring(0, 10),
+                            );
+                          }
+                          _dirty = true;
+                        });
+                      }
+                    },
+            ),
+            if (_mode == 1)
+              Wrap(
+                spacing: 8,
+                children: (_dates.toList()..sort())
+                    .map(
+                      (d) => InputChip(
+                        label: Text(d),
+                        onDeleted: _saving
+                            ? null
+                            : () => setState(() {
+                                _dates.remove(d);
+                                _dirty = true;
+                              }),
+                      ),
+                    )
+                    .toList(),
+              ),
+            if (_mode == 2) ...[
+              ListTile(
+                title: const Text('Repetir hasta'),
+                subtitle: Text(_end.toIso8601String().substring(0, 10)),
+                trailing: const Icon(Icons.event_repeat),
+                onTap: _saving
+                    ? null
+                    : () async {
+                        final end = await showDatePicker(
+                          context: context,
+                          initialDate: _end.isBefore(_date) ? _date : _end,
+                          firstDate: DateUtils.dateOnly(_date),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                        );
+                        if (end != null) {
+                          setState(() {
+                            _end = end;
+                            _dirty = true;
+                          });
+                        }
+                      },
+              ),
+              Wrap(
+                spacing: 6,
+                children: List.generate(
+                  7,
+                  (i) => FilterChip(
+                    label: Text(
+                      const [
+                        'Lun',
+                        'Mar',
+                        'Mié',
+                        'Jue',
+                        'Vie',
+                        'Sáb',
+                        'Dom',
+                      ][i],
+                    ),
+                    selected: _weekdays.contains(i + 1),
+                    onSelected: _saving
+                        ? null
+                        : (v) => setState(() {
+                            v ? _weekdays.add(i + 1) : _weekdays.remove(i + 1);
+                            _dirty = true;
+                          }),
+                  ),
+                ),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: _interval,
+                decoration: const InputDecoration(labelText: 'Repetir cada'),
+                items: [1, 2, 3, 4]
+                    .map(
+                      (n) => DropdownMenuItem(
+                        value: n,
+                        child: Text('$n semana(s)'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() {
+                        _interval = v ?? 1;
+                        _dirty = true;
+                      }),
+              ),
+            ],
+            if (_editing && widget.initialQuest!['planId'] != null)
+              SwitchListTile(
+                title: const Text(
+                  'Aplicar a esta sesión y las futuras de la serie',
+                ),
+                subtitle: const Text(
+                  'Reprogramar desplaza las fechas futuras el mismo número de días.',
+                ),
+                value: _futureSeries,
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() {
+                        _futureSeries = v;
+                        _dirty = true;
+                      }),
+              ),
+            if (_hasExecution)
+              const Text(
+                'Ya hay actividad registrada. Puedes cambiar el nombre o la fecha; los ejercicios se conservan.',
+              ),
+            for (final t in _targets)
+              AbsorbPointer(
+                absorbing: _hasExecution || _saving,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        TextFormField(
+                          controller: t.name,
+                          maxLength: 120,
+                          decoration: const InputDecoration(
+                            labelText: 'Ejercicio',
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Introduce un ejercicio'
+                              : null,
+                        ),
+                        TextFormField(
+                          controller: t.sets,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Series objetivo',
+                          ),
+                          validator: (v) => _integer(v, 100),
+                        ),
+                        TextFormField(
+                          controller: t.reps,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Repeticiones objetivo',
+                          ),
+                          validator: (v) => _integer(v, 1000),
+                        ),
+                        TextFormField(
+                          controller: t.weight,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Peso objetivo (kg)',
+                          ),
+                          validator: (v) {
+                            final n = double.tryParse(v ?? '');
+                            return n == null || !n.isFinite || n < 0 || n > 2000
+                                ? 'Peso entre 0 y 2000 kg'
+                                : null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            TextButton.icon(
+              onPressed: _saving || _hasExecution || _targets.length >= 50
+                  ? null
+                  : () => setState(() {
+                      _targets.add(_Target());
+                      _dirty = true;
+                    }),
+              icon: const Icon(Icons.add),
+              label: const Text('Añadir ejercicio'),
+            ),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: Colors.red)),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(
+                _saving
+                    ? 'Guardando…'
+                    : _editing
+                    ? 'Guardar cambios'
+                    : 'Crear planificación',
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

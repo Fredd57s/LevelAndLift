@@ -1,0 +1,446 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/widgets/custom_nav_bar.dart';
+import '../../../core/navigation/app_routes.dart';
+import '../../../core/network/training_api.dart';
+import '../../rpg_engine/presentation/providers/rpg_provider.dart';
+import '../../rpg_engine/presentation/screens/progress_screen.dart';
+import '../data/training_repository.dart';
+import 'quest_provider.dart';
+import 'exercise_execution_dialog.dart';
+import 'create_quest_screen.dart';
+
+class QuestsScreen extends StatefulWidget {
+  final bool history;
+  final TrainingRepository? repository;
+  const QuestsScreen({super.key, this.history = false, this.repository});
+  @override
+  State<QuestsScreen> createState() => _QuestsScreenState();
+}
+
+class _QuestsScreenState extends State<QuestsScreen> {
+  late final _state = QuestProvider(widget.repository ?? TrainingRepository());
+  DateTime _week = DateUtils.dateOnly(DateTime.now())
+      .subtract(Duration(days: DateTime.now().weekday - 1));
+  bool _allDates = true;
+  bool _copying = false;
+  @override
+  void initState() {
+    super.initState();
+    _state.load();
+  }
+
+  @override
+  void dispose() {
+    _state.dispose();
+    super.dispose();
+  }
+
+  String _date(DateTime date) => date.toIso8601String().substring(0, 10);
+  void _message(String text) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> _refreshPlayer() async {
+    final rpg = context.read<RpgProvider>();
+    if (rpg.player.id.isNotEmpty) await rpg.loadPlayer(rpg.player.id);
+  }
+
+  Future<void> _record(
+    Map<String, dynamic> quest,
+    Map<String, dynamic> exercise,
+  ) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ExerciseExecutionDialog(
+        exercise: exercise,
+        save: (values) => _state.record(quest, exercise, values),
+      ),
+    );
+    if (saved == true) _message('Ejercicio guardado');
+  }
+
+  Future<void> _edit(Map<String, dynamic> quest) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateQuestScreen(
+          initialQuest: quest,
+          repository: _state.repository,
+        ),
+      ),
+    );
+    if (changed == true) {
+      await _state.load();
+      if (mounted) await _refreshPlayer();
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> quest) async {
+    final scope = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancelar sesión'),
+        content: const Text(
+          'Las sesiones canceladas no suman XP ni cuentan como incumplidas.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Volver'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Solo esta'),
+          ),
+          if (quest['planId'] != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Esta y futuras de la serie'),
+            ),
+        ],
+      ),
+    );
+    if (scope == null) return;
+    try {
+      await _state.repository.change({
+        'questId': quest['questId'],
+        'futureSeries': scope,
+        'cancel': true,
+      });
+      await _state.load();
+      if (mounted) await _refreshPlayer();
+    } catch (e) {
+      _message('$e');
+    }
+  }
+
+  Future<void> _copyWeek() async {
+    var source = _week;
+    var weeks = 1;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('Repetir una semana'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: const Text('Semana de origen'),
+                subtitle: Text(_date(source)),
+                trailing: const Icon(Icons.calendar_month),
+                onTap: () async {
+                  final day = await showDatePicker(
+                    context: ctx,
+                    initialDate: source,
+                    firstDate: DateTime.now().subtract(
+                      const Duration(days: 365),
+                    ),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (day != null) {
+                    update(
+                      () => source = day.subtract(
+                        Duration(days: day.weekday - 1),
+                      ),
+                    );
+                  }
+                },
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: weeks,
+                decoration: const InputDecoration(
+                  labelText: 'Semanas siguientes',
+                ),
+                items: [1, 2, 3, 4, 8, 12]
+                    .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                    .toList(),
+                onChanged: (n) => update(() => weeks = n ?? 1),
+              ),
+              const Text(
+                'Copia las rutinas a las semanas inmediatamente siguientes. Las fechas destino deben ser de hoy en adelante.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Repetir'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _copying = true);
+    try {
+      await _state.repository.copyWeek(_date(source), weeks, newRequestKey());
+      await _state.load();
+      _message('Semana repetida sin duplicar sesiones existentes');
+    } catch (e) {
+      _message('$e');
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+  }
+
+  String _status(String? status) => switch (status) {
+    'COMPLETED' => 'Completada',
+    'PAUSED' => 'Pausada',
+    'CANCELLED' => 'Cancelada',
+    'IN_PROGRESS' => 'En progreso',
+    _ => 'Pendiente',
+  };
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _state,
+    builder: (context, _) {
+      final quests =
+          _state.quests
+              .where((q) => (q['status'] == 'COMPLETED') == widget.history)
+              .where(
+                (q) =>
+                    _allDates ||
+                    (q['scheduledDate'] != null &&
+                        q['scheduledDate'].compareTo(_date(_week)) >= 0 &&
+                        q['scheduledDate'].compareTo(
+                              _date(_week.add(const Duration(days: 7))),
+                            ) <
+                            0),
+              )
+              .toList()
+            ..sort(
+              (a, b) =>
+                  '${a['scheduledDate']}'.compareTo('${b['scheduledDate']}'),
+            );
+      return Scaffold(
+        bottomNavigationBar: CustomNavBar(
+          currentIndex: widget.history ? 3 : 1,
+          isTopLevel: !widget.history,
+        ),
+        appBar: AppBar(
+          title: Text(widget.history ? 'Historial' : 'Misiones'),
+          actions: [
+            if (!widget.history)
+              IconButton(
+                tooltip: 'Repetir semana',
+                onPressed: _copying ? null : _copyWeek,
+                icon: const Icon(Icons.event_repeat),
+              ),
+            IconButton(
+              tooltip: 'Actualizar',
+              onPressed: _state.loading ? null : _state.load,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        floatingActionButton: widget.history
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: () async {
+                  final created = await Navigator.pushNamed<bool>(
+                    context,
+                    AppRoutes.createQuest,
+                  );
+                  if (created == true) await _state.load();
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Crear planificación'),
+              ),
+        body: _state.loading && _state.quests.isEmpty
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _state.load,
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (_state.loading || _copying)
+                      const LinearProgressIndicator(),
+                    SwitchListTile(
+                      title: const Text('Mostrar todas las fechas'),
+                      value: _allDates,
+                      onChanged: (v) => setState(() => _allDates = v),
+                    ),
+                    if (!_allDates)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            onPressed: () => setState(
+                              () => _week = _week.subtract(
+                                const Duration(days: 7),
+                              ),
+                            ),
+                            icon: const Icon(Icons.chevron_left),
+                          ),
+                          Flexible(
+                            child: Text(
+                              '${_date(_week)} — ${_date(_week.add(const Duration(days: 6)))}',
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => setState(
+                              () => _week = _week.add(const Duration(days: 7)),
+                            ),
+                            icon: const Icon(Icons.chevron_right),
+                          ),
+                        ],
+                      ),
+                    if (_state.error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          _state.error!,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    if (quests.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('No hay sesiones para esta selección.'),
+                      ),
+                    for (final q in quests)
+                      Builder(
+                        builder: (context) {
+                          final done = q['status'] == 'COMPLETED';
+                          final excused =
+                              q['status'] == 'PAUSED' ||
+                              q['status'] == 'CANCELLED';
+                          final editable =
+                              !done &&
+                              !excused &&
+                              '${q['scheduledDate']}'.compareTo(
+                                    _date(DateTime.now()),
+                                  ) >=
+                                  0;
+                          return Card(
+                            child: ExpansionTile(
+                              key: PageStorageKey(q['questId']),
+                              title: Text('${q['title']}'),
+                              subtitle: Text(
+                                '${q['scheduledDate'] ?? ''} · ${_status(q['status'])}',
+                              ),
+                              children: [
+                                if (q['originalScheduledDate'] != null &&
+                                    q['originalScheduledDate'] !=
+                                        q['scheduledDate'])
+                                  Text(
+                                    'Reprogramada desde ${q['originalScheduledDate']}',
+                                  ),
+                                for (final raw in q['exercises'] as List)
+                                  Builder(
+                                    builder: (context) {
+                                      final e = raw as Map<String, dynamic>;
+                                      final completed =
+                                          (e['completedSets'] as num) >=
+                                          (e['targetSets'] as num);
+                                      return ListTile(
+                                        title: Text('${e['name']}'),
+                                        subtitle: Text(
+                                          'Objetivo: ${e['targetSets']} × ${e['targetReps']} · ${e['targetWeightKg']} kg\nRealizado: ${e['completedSets']} × ${e['completedReps']} · ${e['completedWeightKg']} kg',
+                                        ),
+                                        leading: Icon(
+                                          completed
+                                              ? Icons.check_circle
+                                              : Icons.fitness_center,
+                                        ),
+                                        trailing:
+                                            _state.saving.contains(e['id'])
+                                            ? const SizedBox(
+                                                width: 20,
+                                                height: 20,
+                                                child:
+                                                    CircularProgressIndicator(),
+                                              )
+                                            : const Icon(Icons.edit),
+                                        onTap:
+                                            done ||
+                                                excused ||
+                                                _state.saving.contains(e['id'])
+                                            ? null
+                                            : () => _record(q, e),
+                                      );
+                                    },
+                                  ),
+                                if (!done && !excused)
+                                  Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: FilledButton(
+                                      onPressed:
+                                          _state.saving.contains(
+                                                q['questId'],
+                                              ) ||
+                                              _state.saving.isNotEmpty
+                                          ? null
+                                          : () async {
+                                              try {
+                                                await _state.complete(q);
+                                                _message('Misión completada');
+                                                if (mounted) {
+                                                  await _refreshPlayer();
+                                                }
+                                              } catch (e) {
+                                                _message('$e');
+                                              }
+                                            },
+                                      child: Text(
+                                        _state.saving.contains(q['questId'])
+                                            ? 'Completando…'
+                                            : 'Completar misión (mínimo 80 %)',
+                                      ),
+                                    ),
+                                  ),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    if (editable)
+                                      TextButton.icon(
+                                        onPressed: () => _edit(q),
+                                        icon: const Icon(Icons.edit_calendar),
+                                        label: const Text(
+                                          'Editar / reprogramar',
+                                        ),
+                                      ),
+                                    if (editable)
+                                      TextButton.icon(
+                                        onPressed: () => _cancel(q),
+                                        icon: const Icon(Icons.event_busy),
+                                        label: const Text('Cancelar'),
+                                      ),
+                                    TextButton.icon(
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => ProgressScreen(
+                                            initialQuestId:
+                                                q['questId'] as String,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(Icons.lightbulb_outline),
+                                      label: const Text('Sugerencia IA'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+      );
+    },
+  );
+}
