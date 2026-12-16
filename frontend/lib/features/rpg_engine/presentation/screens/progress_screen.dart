@@ -339,14 +339,13 @@ class _ProgressScreenState extends State<ProgressScreen> {
                       ),
                     ),
                     if (_state.suggesting) const LinearProgressIndicator(),
-                    for (final s in data['suggestions'] as List? ?? [])
+                    for (final s in _state.suggestions)
                       Card(
                         child: ListTile(
                           title: Text('${s['title']}'),
                           subtitle: Text('${s['createdAt']}'),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () =>
-                              _showSuggestion(s as Map<String, dynamic>),
+                          onTap: () => _showSuggestion(s),
                         ),
                       ),
                     ExpansionTile(
@@ -380,7 +379,18 @@ class _ProgressScreenState extends State<ProgressScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    if (_state.messages.isEmpty)
+                    if (_state.inbox.problem != null ||
+                        _state.inboxActionError != null)
+                      ListTile(
+                        title: const Text(
+                          'Avisos temporalmente no disponibles',
+                        ),
+                        trailing: TextButton(
+                          onPressed: _state.loadMessages,
+                          child: const Text('Reintentar'),
+                        ),
+                      )
+                    else if (!_state.inbox.loading && _state.messages.isEmpty)
                       const ListTile(title: Text('No tienes avisos')),
                     for (final m in _state.messages)
                       ListTile(
