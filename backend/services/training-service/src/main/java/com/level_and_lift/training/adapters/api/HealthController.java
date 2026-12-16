@@ -1,0 +1,15 @@
+package com.level_and_lift.training.adapters.api;
+
+import org.springframework.web.bind.annotation.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.Map;
+
+@RestController
+public record HealthController(JdbcTemplate db) {
+    @GetMapping("/health")
+    Map<String,String> health() {
+        db.queryForList("select id from routine_quests where false");
+        db.queryForList("select event_id from training_outbox where false");
+        return Map.of("status","UP");
+    }
+}

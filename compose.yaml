@@ -77,9 +77,14 @@ services:
   training-service:
     <<: *service
     profiles: [training, services]
-    build: ./backend/services/training-service
+    build:
+      context: ./backend/services/training-service
+      args:
+        ARTIFACT_SOURCE: ${TRAINING_ARTIFACT_SOURCE:-build}
     environment:
       <<: *broker
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      GAMIFICATION_URL: ${GAMIFICATION_URL:-http://gamification-service:8083}
       TRAINING_DB_URL: ${TRAINING_DB_URL:-}
       TRAINING_DB_USER: ${TRAINING_DB_USER:-}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:-}
