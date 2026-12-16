@@ -123,6 +123,9 @@ services:
     environment:
       <<: *broker
       AI_DATABASE_URL: ${AI_DATABASE_URL:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      PROGRESS_URL: ${PROGRESS_URL:-http://progress-service:8084}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}

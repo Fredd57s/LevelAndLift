@@ -11,16 +11,15 @@ class AiChatProvider extends ChangeNotifier {
   final List<AiChatMessage> _messages = [];
 
   String? _userId;
+  String? _conversationId;
   String? error;
   bool isLoading = false;
 
   bool _disposed = false;
   int _generation = 0;
 
-  AiChatProvider(
-      this._auth, {
-        AiChatRepository? repository,
-      }) : _repository = repository ?? AiChatRepository() {
+  AiChatProvider(this._auth, {AiChatRepository? repository})
+    : _repository = repository ?? AiChatRepository() {
     _userId = _auth.currentUser?.id;
     _auth.addListener(_onAuthChanged);
   }
@@ -33,6 +32,7 @@ class AiChatProvider extends ChangeNotifier {
     if (nextUserId == _userId) return;
 
     _userId = nextUserId;
+    _conversationId = null;
     _generation++;
     _messages.clear();
     error = null;
@@ -44,6 +44,7 @@ class AiChatProvider extends ChangeNotifier {
     if (isLoading) return;
 
     _generation++;
+    _conversationId = null;
     _messages.clear();
     error = null;
     notifyListeners();
@@ -98,11 +99,15 @@ class AiChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final answer = await _repository.send(request);
+      final reply = await _repository.send(
+        request,
+        conversationId: _conversationId,
+      );
 
       if (_disposed || currentGeneration != _generation) return false;
 
-      _messages.add(AiChatMessage(role: 'assistant', content: answer));
+      _conversationId = reply.conversationId;
+      _messages.add(AiChatMessage(role: 'assistant', content: reply.answer));
 
       // Mantiene como máximo veinte intercambios visibles.
       while (_messages.length > 40) {
