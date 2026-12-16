@@ -1,0 +1,7 @@
+spring:
+  main:
+    web-application-type: none
+game:
+  migrate-enabled: true
+  messaging-enabled: false
+  reconcile-enabled: false

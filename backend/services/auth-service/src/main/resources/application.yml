@@ -1,0 +1,29 @@
+server:
+  port: ${AUTH_PORT:8081}
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${AUTH_DB_URL}
+    username: ${AUTH_DB_USER}
+    password: ${AUTH_DB_PASSWORD}
+    hikari:
+      connection-timeout: 5000
+      maximum-pool-size: 8
+  flyway:
+    enabled: ${AUTH_RUN_MIGRATIONS:true}
+    clean-disabled: true
+    validate-on-migrate: true
+    user: ${AUTH_MIGRATION_USER:${AUTH_DB_USER}}
+    password: ${AUTH_MIGRATION_PASSWORD:${AUTH_DB_PASSWORD}}
+auth:
+  outbox:
+    enabled: true
+    delay-ms: 1000
+  broker:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:levelandlift}
+    exchange: ${RABBITMQ_EXCHANGE:levelandlift.events}

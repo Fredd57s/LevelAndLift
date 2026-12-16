@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!progress/
+!progress/**
+!migrations/
+!migrations/**
+**/__pycache__/
+**/*.pyc

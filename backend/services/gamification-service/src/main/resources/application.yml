@@ -1,0 +1,36 @@
+server:
+  port: ${GAMIFICATION_PORT:8083}
+spring:
+  application:
+    name: gamification-service
+  datasource:
+    url: ${GAMIFICATION_DB_URL}
+    username: ${GAMIFICATION_DB_USER}
+    password: ${GAMIFICATION_DB_PASSWORD}
+    hikari:
+      connection-timeout: 3000
+      maximum-pool-size: 8
+  task:
+    scheduling:
+      pool:
+        size: 3
+  flyway:
+    enabled: ${GAMIFICATION_RUN_MIGRATIONS:true}
+    clean-disabled: true
+    validate-on-migrate: true
+    user: ${GAMIFICATION_MIGRATION_USER:${GAMIFICATION_DB_USER}}
+    password: ${GAMIFICATION_MIGRATION_PASSWORD:${GAMIFICATION_DB_PASSWORD}}
+game:
+  auth-url: ${AUTH_URL:http://auth-service:8081}
+  training-url: ${TRAINING_URL:http://training-service:8082}
+  progress-url: ${PROGRESS_URL:http://progress-service:8084}
+  internal-token: ${GAMIFICATION_INTERNAL_TOKEN:}
+  messaging-enabled: ${GAMIFICATION_MESSAGING_ENABLED:true}
+  reconcile-enabled: ${GAMIFICATION_RECONCILE_ENABLED:true}
+  broker:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    user: ${RABBITMQ_USER:}
+    password: ${RABBITMQ_PASSWORD:}
+    vhost: ${RABBITMQ_VHOST:levelandlift}
+    exchange: ${RABBITMQ_EXCHANGE:levelandlift.events}

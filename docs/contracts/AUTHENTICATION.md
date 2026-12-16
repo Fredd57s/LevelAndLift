@@ -51,3 +51,8 @@ La versión base usa `SessionTokens` en memoria y crea un jugador en la misma tr
 2. Enviar el token de A junto con un identificador de B en cabecera, consulta o cuerpo. Los recursos de B quedan inaccesibles.
 3. Cerrar la sesión A. Repetir la consulta y comprobar 401. B sigue autenticado.
 4. Simular caída de Autenticación y verificar que el destino protegido no recibe la petición. Comprobar que desde el Gateway la ruta interna devuelve 404.
+
+
+## Implementación de #13
+
+El módulo `backend/services/auth-service` implementa estas rutas y respuestas, conserva PBKDF2 y persiste huellas de sesiones opacas con vencimiento de ocho horas. Incluye migraciones, importación auditada de `app_users`, outbox para `user.registered` y pruebas con Gateway/PostgreSQL/RabbitMQ reales. Ver su [guía de ejecución y migración](../../backend/services/auth-service/README.md). La creación del jugador permanece en T14 y no se realiza mediante las reservas de cierre de misiones.
