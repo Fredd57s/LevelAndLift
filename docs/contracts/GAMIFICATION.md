@@ -1,6 +1,6 @@
 # Gamificación | T03, T05, T13, T14, T15 y T17
 
-Este documento fija el lado implementado por #14. Los PUT/DELETE de reservas mantienen las rutas propuestas entre los equipos. Los campos de elegibilidad para cierres parciales, la autenticación de llamadas internas y las consultas de reconciliación siguientes deben incorporarse/confirmarse en T03/T15: esas implementaciones aún no están en esta rama. No constituyen evidencia de una integración conjunta ya desplegada.
+Este documento fija el lado implementado por #14. Los PUT/DELETE de reservas mantienen las rutas propuestas entre los equipos. Los campos de elegibilidad para cierres parciales, la autenticación de llamadas internas y las consultas de reconciliación siguientes deben incorporarse/confirmarse en T03/T15: la consulta de cumplimiento de T15 ya está implementada en progress-service; los extremos de T03 siguen pendientes. No constituyen evidencia de una integración conjunta ya desplegada.
 
 ## Autorización antes del commit (T03 → T14)
 
@@ -76,3 +76,5 @@ T14 consume con inbox y publica con outbox atómica. Cola propia gamification-se
 player.level-up lleva userId, questId y level. player.record lleva userId, questId, exercise normalizado y volume. Se emite por ejercicio mejorado, pero el contador/bonificación del jugador sigue siendo una vez por misión. Los UUID de salida son estables por usuario/nivel y misión/ejercicio. T16/T17 deduplican por consumidor/eventId y proporcionan su cola/binding durable. Sin binding, T14 conserva la outbox pendiente.
 
 T13 user.registered inicializa un perfil una sola vez. La migración histórica de T14 conserva perfiles existentes y marcas de recompensas/días revisados; T15 debe migrar las marcas equivalentes. No usar el evento de registro para reiniciar un jugador migrado.
+
+La implementación de #15 y sus criterios diarios/semanales se detallan en [PROGRESS.md](PROGRESS.md). La validación conjunta usa T14/T15 reales; las lecturas de T03 todavía se simulan.

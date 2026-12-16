@@ -119,9 +119,14 @@ services:
     environment:
       <<: *broker
       PROGRESS_DATABASE_URL: ${PROGRESS_DATABASE_URL:-}
+      PROGRESS_RUN_MIGRATIONS: "false"
+      PROGRESS_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      AI_URL: ${AI_URL:-http://ai-service:8085}
     healthcheck:
       <<: *http
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8084/health',timeout=3)"]
 
   ai-service:
     <<: *service
