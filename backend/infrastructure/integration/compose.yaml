@@ -1,0 +1,47 @@
+services:
+  postgres-test:
+    image: postgres:15-alpine
+    networks: [internal]
+    environment:
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Genera el entorno local de integración}
+    volumes:
+      - integration-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  training-service:
+    environment:
+      TRAINING_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:?Configura el secreto interno local}
+  progress-service:
+    environment:
+      # Aún no se confirma el cierre definitivo de días históricos en #3.
+      PROGRESS_DAILY_ENABLED: "false"
+  ai-service:
+    environment:
+      AI_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:?Configura el secreto interno local}
+  training-outbox-local:
+    image: levelandlift-integracion-progress-service
+    pull_policy: never
+    healthcheck:
+      disable: true
+    networks: [internal]
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      TRAINING_RELAY_DATABASE_URL: ${TRAINING_RELAY_DATABASE_URL:?Configura el relay local}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-levelandlift}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-levelandlift.events}
+    volumes:
+      - ./backend/infrastructure/integration/training_relay.py:/app/training_relay.py:ro
+    command: ["python", "training_relay.py"]
+    restart: unless-stopped
+
+volumes:
+  integration-db: {}

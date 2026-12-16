@@ -42,20 +42,29 @@ class TrainingTest {
             x.close();
         });
         stub.createContext("/internal/gamification/reservations/",x->{
-            if(x.getRequestMethod().equals("DELETE")) releases++; else reservations++;
-            x.sendResponseHeaders(rewardCode,-1);
+            if(!"integration-test".equals(x.getRequestHeaders().getFirst("X-Service-Token"))) {
+                x.sendResponseHeaders(401,-1);
+            } else if(x.getRequestMethod().equals("DELETE")) {
+                releases++;
+                x.sendResponseHeaders(204,-1);
+            } else {
+                reservations++;
+                String body=new String(x.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                x.sendResponseHeaders(body.contains("\"userId\":\"alice\"")?rewardCode:400,-1);
+            }
             x.close();
         });
         stub.start();
         for(String key:List.of("AUTH_URL","GAMIFICATION_URL"))
             registry.add(key,()->"http://127.0.0.1:"+stub.getAddress().getPort());
+        registry.add("TRAINING_INTERNAL_TOKEN",()->"integration-test");
     }
 
     @AfterAll static void stop(){if(stub!=null) stub.stop(0);}
 
     @BeforeEach void reset() {
         today=LocalDate.now(clock);
-        rewardCode=204;
+        rewardCode=200;
         reservations=releases=0;
         for(String t:List.of("quest_exercises","routine_quests","training_plans","training_pauses","training_outbox"))
             db.update("delete from "+t);
@@ -110,7 +119,7 @@ class TrainingTest {
         close(q,409);
         rewardCode=503;
         close(q,503);
-        rewardCode=204;
+        rewardCode=200;
         close(q,200);
         close(q,409);
         record(q,4,"alice",409);

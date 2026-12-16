@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import os
 import re
 from contextlib import asynccontextmanager
@@ -48,8 +49,10 @@ async def lifespan(app):
         store = Postgres(os.environ.get("AI_DATABASE_URL", ""))
         generator = Ollama(client, _url("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
                            os.environ.get("OLLAMA_MODEL", MODEL))
+        service_token = os.environ.get("AI_INTERNAL_TOKEN", "")
+        app.state.service_token = service_token
         context = Context(client, _url("TRAINING_URL", "http://training-service:8082"),
-                          _url("PROGRESS_URL", "http://progress-service:8084"))
+                          _url("PROGRESS_URL", "http://progress-service:8084"), service_token)
         zone = ZoneInfo(os.environ.get("APP_TIME_ZONE", "America/Guayaquil"))
         timeout = float(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "90"))
         if not 0 < timeout <= 90:
@@ -145,4 +148,17 @@ async def recommendation(request: Request, user: Identity, body: RecommendationR
 @app.get("/internal/ai/suggestions")
 async def suggestions(request: Request, user: Identity):
     items = await request.app.state.service.store.recent_suggestions(user[0])
+    return [_suggestion(item) for item in items]
+
+
+@app.get("/internal/ai/suggestions/{user_id}")
+async def suggestions_for_progress(
+    user_id: UUID, request: Request, x_service_token: Annotated[list[str] | None, Header()] = None,
+):
+    expected = request.app.state.service_token
+    if not expected or not x_service_token or len(x_service_token) != 1 or not hmac.compare_digest(
+        expected.encode(), x_service_token[0].encode()
+    ):
+        raise ServiceError(401, "Servicio sin autorización")
+    items = await request.app.state.service.store.recent_suggestions(user_id)
     return [_suggestion(item) for item in items]

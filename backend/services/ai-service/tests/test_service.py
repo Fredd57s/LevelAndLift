@@ -35,7 +35,8 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         self.api = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
         app.state.auth = Auth(self.client, "http://auth")
         generator = Ollama(self.client, "http://ollama", MODEL)
-        context = Context(self.client, "http://training", "http://progress")
+        app.state.service_token = "test-internal"
+        context = Context(self.client, "http://training", "http://progress", "test-internal")
         app.state.service = AiService(self.store, context, generator,
                                       lambda: datetime(2027, 1, 4, tzinfo=ZoneInfo("America/Guayaquil")),
                                       90, 22)
@@ -60,10 +61,13 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                     {"questId": "other", "ownerId": str(BOB), "status": "COMPLETED",
                      "exercises": [{"name": "Ejercicio de Bob"}]},
                 ])
-            case "/internal/progress/metrics":
+            case path if path.startswith("/internal/progress/metrics/"):
+                if request.headers.get("X-Service-Token") != "test-internal":
+                    return httpx.Response(401)
                 if not self.progress_available:
                     return httpx.Response(503)
-                return httpx.Response(200, json={"compliance": {"currentDays": 2, "personal": "privado"},
+                return httpx.Response(200, json={"userId": path.split("/")[-1],
+                                                 "compliance": {"currentDays": 2, "personal": "privado"},
                                                  "stagnatedExercises": [f"Press {i}" for i in range(12)]})
             case "/api/tags":
                 return httpx.Response(200, json={"models": [{"name": MODEL}]})
@@ -129,6 +133,10 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Ejercicio de Bob", context)
         self.assertNotIn(str(ALICE), context)
         self.assertEqual((await self.api.get("/internal/ai/suggestions", headers=auth("bob"))).json(), [])
+        internal = f"/internal/ai/suggestions/{ALICE}"
+        self.assertEqual((await self.api.get(internal, headers=auth("alice"))).status_code, 401)
+        recent = await self.api.get(internal, headers={"X-Service-Token": "test-internal"})
+        self.assertEqual(len(recent.json()), 10)
 
     async def test_progress_unavailable(self):
         self.progress_available = False

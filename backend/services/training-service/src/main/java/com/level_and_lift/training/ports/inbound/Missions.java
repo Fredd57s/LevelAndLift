@@ -6,5 +6,5 @@ import java.util.List;
 public interface Missions extends CreateQuestUseCase {
     List<RoutineQuest> list(String owner);
     void record(String owner,String id,String exercise,int sets,int reps,double weight);
-    void complete(String owner,String id,String token);
+    void complete(String owner,String id);
 }
