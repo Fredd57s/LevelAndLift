@@ -94,12 +94,20 @@ services:
   gamification-service:
     <<: *service
     profiles: [gamification, services]
-    build: ./backend/services/gamification-service
+    build:
+      context: ./backend/services/gamification-service
+      args:
+        ARTIFACT_SOURCE: ${GAMIFICATION_ARTIFACT_SOURCE:-build}
     environment:
       <<: *broker
       GAMIFICATION_DB_URL: ${GAMIFICATION_DB_URL:-}
       GAMIFICATION_DB_USER: ${GAMIFICATION_DB_USER:-}
       GAMIFICATION_DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:-}
+      GAMIFICATION_RUN_MIGRATIONS: "false"
+      GAMIFICATION_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      PROGRESS_URL: ${PROGRESS_URL:-http://progress-service:8084}
     healthcheck:
       <<: *http
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/health"]

@@ -59,3 +59,7 @@ Para #3 y #14, acordar una autorización idempotente de Gamificación por usuari
 ## Pruebas entre equipos
 
 Freddy publica el ejemplo dos veces. Edith verifica una única recompensa y un aviso de cierre. Repetir con el consumidor detenido y reiniciarlo. Interrumpir el broker durante una escritura y comprobar que la fila pendiente sale al recuperarse. Verificar que una entrega inválida queda aislada y la siguiente válida avanza.
+
+## Implementación y coordinación de #14
+
+Ver el [contrato de Gamificación](GAMIFICATION.md) para las reservas PUT/DELETE, elegibilidad de récords en cierres parciales, consultas de reconciliación pendientes de integrar con T03/T15 y operación de reintentos/fallidos. El productor de T14 usa outbox e IDs estables; los consumidores deben deduplicar.
