@@ -10,12 +10,10 @@ Desde la raíz del repositorio, con Docker Desktop y Ollama activos:
 .\backend\infrastructure\integration\local.ps1 Stop
 ```
 
-Start usa las imágenes ya compiladas y Stop conserva sus datos. El modelo es qwen3:4b-instruct-2507-q4_K_M. Para una prueba desde Android por USB, redirigir el puerto del teléfono al Gateway de integración:
+Start usa las imágenes ya compiladas y Stop conserva sus datos. El modelo es qwen3:4b-instruct-2507-q4_K_M. Con Android conectado y autorizado por USB, el script configura el puerto del Gateway y arranca Flutter.
 
 ```powershell
-adb reverse tcp:8080 tcp:18080
-Set-Location frontend
-flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8080/api
+.\frontend\scripts\iniciar_android_usb.ps1 -BackendPort 18080
 ```
 
 Registrar una cuenta de prueba en el entorno local. Las cuentas y los datos históricos de Neon quedan en su entorno. Para Flutter ejecutado en Windows, usar http://127.0.0.1:18080/api como API_BASE_URL.
