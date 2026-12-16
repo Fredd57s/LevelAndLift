@@ -1,0 +1,40 @@
+\set ON_ERROR_STOP on
+-- Solo en un destino nuevo, con el propietario que ejecutara las migraciones.
+CREATE TEMP TABLE targets AS
+SELECT 'level_' || service AS db FROM unnest(ARRAY[
+  'auth','training','gamification','progress','ai','notifications'
+]) AS service;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM targets t JOIN pg_database d ON d.datname = t.db)
+    OR EXISTS (SELECT FROM targets t JOIN pg_roles r ON r.rolname = t.db || '_app') THEN
+    RAISE EXCEPTION 'Ya existen destinos o roles. Revisar antes de continuar.';
+  END IF;
+END $$;
+
+SELECT format('CREATE ROLE %I NOLOGIN NOCREATEDB NOCREATEROLE', db || '_app') FROM targets
+\gexec
+SELECT format('CREATE DATABASE %I', db) FROM targets
+\gexec
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', db),
+       format('GRANT CONNECT ON DATABASE %I TO %I', db, db || '_app')
+FROM targets
+\gexec
+
+-- Cero filas indica que cada rol tiene CONNECT solo a su destino entre las seis bases.
+SELECT a.db AS origen, b.db AS destino FROM targets a CROSS JOIN targets b
+WHERE has_database_privilege(a.db || '_app', b.db, 'CONNECT') <> (a.db = b.db);
+
+\connect level_auth
+\i permissions.psql
+\connect level_training
+\i permissions.psql
+\connect level_gamification
+\i permissions.psql
+\connect level_progress
+\i permissions.psql
+\connect level_ai
+\i permissions.psql
+\connect level_notifications
+\i permissions.psql
