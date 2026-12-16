@@ -144,7 +144,21 @@ class GatewayTest {
     void limitsExposedEndpoints() throws Exception {
         assertEquals(200, call(base, "GET", "/health", null).statusCode());
         assertEquals(404, call(base, "GET", "/internal/auth/validate", "valid").statusCode());
+        assertEquals(404, call(base, "GET", "/internal/ai/suggestions", "valid").statusCode());
         assertEquals(404, call(base, "GET", "/api/auth/login", null).statusCode());
         assertEquals(404, call(base, "POST", "/api/quests/unknown", "valid").statusCode());
+    }
+
+    @Test
+    void routesConversationHistoryOnlyInServicesMode() throws Exception {
+        String conversations = "/api/ai/conversations";
+        assertEquals(401, call(base, "GET", conversations, null).statusCode());
+        assertEquals(404, call(url(legacy), "GET", conversations, "valid").statusCode());
+        assertTrue(call(base, "GET", conversations + "?limit=5", "valid").body()
+            .startsWith("ai GET /api/ai/conversations?limit=5 Bearer valid"));
+        assertTrue(call(base, "GET", conversations + "/demo", "valid").body()
+            .startsWith("ai GET /api/ai/conversations/demo Bearer valid"));
+        assertTrue(call(base, "DELETE", conversations + "/demo", "valid").body()
+            .startsWith("ai DELETE /api/ai/conversations/demo Bearer valid"));
     }
 }

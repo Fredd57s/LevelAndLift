@@ -44,7 +44,7 @@ public class GatewayApplication {
     CorsWebFilter cors() {
         var cors = new CorsConfiguration();
         cors.setAllowedOriginPatterns(List.of("http://localhost:[*]", "http://127.0.0.1:[*]"));
-        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);
@@ -53,7 +53,7 @@ public class GatewayApplication {
 
     @Bean
     RouteLocator routes(RouteLocatorBuilder builder, Settings config) {
-        return builder.routes()
+        var routes = builder.routes()
             .route("public-auth", r -> r.method("POST").and().path("/api/auth/login", "/api/auth/register")
                 .uri(config.target(config.auth())))
             .route("logout", r -> r.method("POST").and().path("/api/auth/logout").uri(config.target(config.auth())))
@@ -72,7 +72,13 @@ public class GatewayApplication {
                 .metadata("response-timeout", 100000).uri(config.target(config.ai())))
             .route("inbox", r -> r.method("GET").and().path("/api/notifications").uri(config.target(config.notification())))
             .route("read", r -> r.method("PUT").and().path("/api/notifications/{id}/read")
-                .uri(config.target(config.notification())))
-            .build();
+                .uri(config.target(config.notification())));
+        if (config.mode() == Mode.SERVICES) {
+            routes.route("ai-conversations", r -> r.method("GET").and()
+                .path("/api/ai/conversations", "/api/ai/conversations/{id}").uri(config.ai()));
+            routes.route("ai-delete-conversation", r -> r.method("DELETE").and()
+                .path("/api/ai/conversations/{id}").uri(config.ai()));
+        }
+        return routes.build();
     }
 }

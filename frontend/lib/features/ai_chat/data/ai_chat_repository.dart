@@ -6,12 +6,16 @@ class AiChatRepository {
 
   AiChatRepository({TrainingApi? api}) : _api = api ?? TrainingApi();
 
-  Future<String> send(List<AiChatMessage> messages) async {
+  Future<({String answer, String? conversationId})> send(
+    List<AiChatMessage> messages, {
+    String? conversationId,
+  }) async {
     final response = await _api.request(
       'POST',
       '/ai/chat',
       body: {
         'messages': messages.map((message) => message.toJson()).toList(),
+        'conversationId': ?conversationId,
       },
       timeout: const Duration(seconds: 110),
     );
@@ -24,6 +28,10 @@ class AiChatRepository {
       );
     }
 
-    return (response['answer'] as String).trim();
+    final id = response['conversationId'];
+    return (
+      answer: (response['answer'] as String).trim(),
+      conversationId: id is String && id.isNotEmpty ? id : null,
+    );
   }
 }
