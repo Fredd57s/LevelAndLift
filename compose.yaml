@@ -64,12 +64,16 @@ services:
   auth-service:
     <<: *service
     profiles: [auth, services]
-    build: ./backend/services/auth-service
+    build:
+      context: ./backend/services/auth-service
+      args:
+        ARTIFACT_SOURCE: ${AUTH_ARTIFACT_SOURCE:-build}
     environment:
       <<: *broker
       AUTH_DB_URL: ${AUTH_DB_URL:-}
       AUTH_DB_USER: ${AUTH_DB_USER:-}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-}
+      AUTH_RUN_MIGRATIONS: "false"
     healthcheck:
       <<: *http
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]

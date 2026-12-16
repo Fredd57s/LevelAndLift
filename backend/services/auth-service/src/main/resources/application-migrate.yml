@@ -1,0 +1,10 @@
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: true
+auth:
+  migrate:
+    enabled: true
+  outbox:
+    enabled: false
