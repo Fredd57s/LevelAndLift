@@ -149,9 +149,12 @@ services:
     environment:
       <<: *broker
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      NOTIFICATION_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
     healthcheck:
       <<: *http
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8086/health"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 
 networks:
   internal:

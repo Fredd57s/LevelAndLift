@@ -118,7 +118,8 @@ class GatewayTest {
                 "training POST /api/planning/pause", "training POST /api/planning/resume",
                 "gamification GET /api/player/stats?userId=other", "gamification POST /api/player/recover",
                 "progress GET /api/progression", "ai POST /api/progression/recommendation",
-                "ai POST /api/ai/chat", "notification GET /api/notifications", "notification PUT /api/notifications/n/read")) {
+                "ai POST /api/ai/chat", "notification GET /api/notifications", "notification GET /api/notifications/unread-count", "notification GET /api/notifications/preferences",
+                "notification PUT /api/notifications/preferences", "notification PUT /api/notifications/n/read")) {
             var parts = route.split(" ");
             boolean anonymous = route.endsWith("/login") || route.endsWith("/register");
             var result = call(base, parts[1], parts[2], anonymous ? null : "valid");

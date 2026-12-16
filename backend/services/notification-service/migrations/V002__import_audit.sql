@@ -1,0 +1,5 @@
+CREATE TABLE notification_import_runs (
+ id UUID PRIMARY KEY, imported_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ cutoff TIMESTAMPTZ NOT NULL, users_count INTEGER NOT NULL, messages_count INTEGER NOT NULL,
+ sessions_count INTEGER NOT NULL
+);

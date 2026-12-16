@@ -70,7 +70,9 @@ public class GatewayApplication {
                 .metadata("response-timeout", 32000).uri(config.target(config.ai())))
             .route("chat", r -> r.method("POST").and().path("/api/ai/chat")
                 .metadata("response-timeout", 100000).uri(config.target(config.ai())))
-            .route("inbox", r -> r.method("GET").and().path("/api/notifications").uri(config.target(config.notification())))
+            .route("inbox", r -> r.method("GET").and().path("/api/notifications", "/api/notifications/unread-count", "/api/notifications/preferences").uri(config.target(config.notification())))
+            .route("notification-preferences", r -> r.method("PUT").and().path("/api/notifications/preferences")
+                .uri(config.target(config.notification())))
             .route("read", r -> r.method("PUT").and().path("/api/notifications/{id}/read")
                 .uri(config.target(config.notification())))
             .build();
