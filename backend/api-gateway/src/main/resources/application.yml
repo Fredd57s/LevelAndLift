@@ -1,0 +1,25 @@
+server:
+  port: ${GATEWAY_PORT:8080}
+spring:
+  application:
+    name: api-gateway
+  web:
+    resources:
+      add-mappings: false
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 25s
+gateway:
+  mode: ${ROUTING_MODE:legacy}
+  legacy: ${LEGACY_URL:http://127.0.0.1:8090}
+  auth: ${AUTH_URL:http://127.0.0.1:8081}
+  training: ${TRAINING_URL:http://127.0.0.1:8082}
+  gamification: ${GAMIFICATION_URL:http://127.0.0.1:8083}
+  progress: ${PROGRESS_URL:http://127.0.0.1:8084}
+  ai: ${AI_URL:http://127.0.0.1:8085}
+  notification: ${NOTIFICATION_URL:http://127.0.0.1:8086}
+  validation-timeout: 3s

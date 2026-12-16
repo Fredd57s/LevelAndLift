@@ -1,0 +1,37 @@
+# Configuración local y credenciales
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+firebase-service-account.json
+
+# Herramientas y compilación
+.idea/
+*.iml
+*.log
+target/
+.gradle/
+.dart_tool/
+node_modules/
+dist/
+coverage/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# Datos locales de desarrollo
+/infrastructure/data/
+/backend/infrastructure/data/
+*.dump
+*.backup
