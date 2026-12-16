@@ -1,0 +1,98 @@
+# API de Flutter | Contrato de migración
+
+Base de desarrollo por USB: `http://127.0.0.1:8080/api`. Las rutas de la tabla incluyen `/api`. Al usar `TrainingApi` se agrega solo el sufijo, por ejemplo `/ai/chat`. El Gateway conserva ruta y consulta. En modo legacy reenvía al monolito y en modo services selecciona el destino indicado por método y ruta exacta.
+
+Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guayaquil` e instantes UTC ISO 8601. Los identificadores nuevos son UUID representados como cadenas. Las claves de reintento son cadenas opacas. El usuario procede de la [sesión](AUTHENTICATION.md). Solo login y registro permiten acceso anónimo.
+
+## Rutas iniciales y respuestas de éxito
+
+| Método y ruta | Destino | Entrada | Respuesta |
+|---|---|---|---|
+| POST /api/auth/register | auth-service | username, password | 201 sesión |
+| POST /api/auth/login | auth-service | username, password | 200 sesión |
+| POST /api/auth/logout | auth-service | Bearer | 204 |
+| GET /api/quests | training-service | Sin cuerpo | 200 lista de sesiones |
+| POST /api/quests | training-service | title, exercises, scheduledDate | 201 sesión |
+| PUT /api/quests/{questId}/exercises/{exerciseId} | training-service | sets, reps, weightKg | 204 |
+| POST /api/quests/complete | training-service | questId | 200 confirmación |
+| POST /api/planning/schedule | training-service | Plan por fechas o recurrencia | 200 lista de sesiones |
+| POST /api/planning/copy-week | training-service | requestKey, sourceWeek, weeks | 200 lista de sesiones creadas |
+| PUT /api/planning/session | training-service | questId y cambios | 200 lista de sesiones afectadas |
+| POST /api/planning/pause | training-service | end, reason | 200 pausa |
+| POST /api/planning/resume | training-service | Sin cuerpo | 200 objeto con message |
+| GET /api/player/stats | gamification-service | Aceptar userId legado, resolver por sesión | 200 jugador |
+| POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
+| GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
+| POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
+| POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
+| GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
+| PUT /api/notifications/{id}/read | notification-service | Sin cuerpo | 204 |
+
+Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de catálogo, perfil, plantillas y borradores con su consumidor en el PR de cada funcionalidad.
+
+## Planificación y ejecución
+
+Ejemplo de programación recurrente. Las fechas del ejemplo deben ajustarse al día de la prueba.
+
+```json
+{
+  "requestKey": "demo-plan-1",
+  "title": "Piernas",
+  "exercises": [{"name":"Sentadilla","sets":3,"reps":10,"weightKg":20}],
+  "start": "2027-01-04",
+  "end": "2027-01-31",
+  "weekdays": [1,3,5],
+  "intervalWeeks": 1
+}
+```
+
+- Para fechas concretas, sustituir start, end, weekdays e intervalWeeks por `"dates":["2027-01-04","2027-01-06"]`. Lunes es 1 y domingo 7. Admitir de 1 a 50 ejercicios y fechas desde hoy hasta dentro de un año.
+- Al crear o copiar, repetir la misma clave y contenido devuelve el resultado previo. Cambiar el contenido con la misma clave da 409. Copiar admite entre 1 y 52 semanas y un máximo de 366 sesiones.
+- Editar acepta date, title, exercises, futureSeries y cancel. Los dos indicadores predeterminados son falsos. Proteger sesiones completadas y ejercicios con registros.
+- Para pausar, usar por ejemplo `{"end":null,"reason":"AGENDA"}`. Admitir PERSONAL, HEALTH o AGENDA. El fin es inclusivo y null indica pausa indefinida. Devolver id, ownerId, start, end y reason. Reanudar afecta a las sesiones pausadas desde hoy.
+
+Ejemplo de sesión devuelta en el listado. Los campos de calendario y finalización admiten null para datos históricos o pendientes.
+
+```json
+{
+  "questId":"41afce64-b321-42bf-9100-292dc58653ab",
+  "planId":"093f4bd1-8e01-4dc3-834e-c0c397028a6b",
+  "title":"Piernas",
+  "scheduledDate":"2027-01-04",
+  "originalScheduledDate":"2027-01-04",
+  "completedAt":null,
+  "status":"PENDING",
+  "baseXpReward":1000,
+  "exercises":[{"id":"ce24be72-bec4-483e-9ba2-3d61062731db","name":"Sentadilla","targetSets":3,"targetReps":10,"targetWeightKg":20,"completedSets":0,"completedReps":0,"completedWeightKg":0}]
+}
+```
+
+Estados válidos: PENDING, IN_PROGRESS, PARTIAL, FAILED, COMPLETED, PAUSED y CANCELLED. El PUT sustituye los valores realizados, por ejemplo `{"sets":3,"reps":10,"weightKg":20}`. Cerrar exige al menos 80 % de ejercicios cumplidos. La versión base cuenta series. #3 y #9 deben acordar el cambio a series y repeticiones y la validación de sesiones futuras antes de modificar ambos extremos.
+
+Al cerrar, aceptar el cuerpo legado con userId e isPersonalRecord, pero obtener la identidad de la sesión y calcular el récord en el servidor. El monolito devuelve texto en éxito y algunos errores. En el destino, conservar 200 al confirmar la misión y usar un mensaje que distinga recompensas pendientes. Ver [eventos](EVENTS.md).
+
+## Lecturas compartidas
+
+- **Jugador.** Devolver level, xp, hp, rank, streakDays, totalPersonalRecords y compliance. Gamificación conserva la última proyección de cumplimiento recibida de Progreso.
+- **Resumen.** Progreso devuelve las claves del ejemplo. Integra pausas desde los eventos y consulta a IA para sugerencias. Si IA no está disponible, incluir aiAvailable=false y los últimos resultados conocidos o una lista vacía. IA consulta métricas de Progreso mediante una lectura interna sin sugerencias para evitar recursión.
+- **Aviso.** Cada elemento contiene id, ownerId, message, createdAt y read. Orden descendente por fecha.
+- **Sugerencia.** Devolver id, ownerId, questId opcional, fingerprint, title, recommendation y createdAt. Reutilizar una sugerencia idéntica del día y limitar las nuevas a diez por usuario y día.
+- **Chat.** Enviar `{"messages":[{"role":"user","content":"¿Cómo organizo tres días?"}]}`. Recibir `{"answer":"¿Cuánto tiempo tienes por sesión?"}`. Alternar user y assistant, comenzar y terminar con user, hasta once mensajes. El servidor controla el mensaje de sistema.
+
+```json
+{
+  "today":"2027-01-04",
+  "timeZone":"America/Guayaquil",
+  "compliance":{"currentDays":0,"bestDays":0,"currentWeeks":0,"bestWeeks":0,"completedDaysThisWeek":0,"plannedDaysThisWeek":3,"pausedSessionsThisWeek":0,"rescheduledSessionsThisWeek":0},
+  "stagnatedExercises":[],
+  "pauses":[],
+  "suggestions":[],
+  "aiAvailable":true
+}
+```
+
+## Fallos y tiempos
+
+En los servicios nuevos devolver al menos `{"message":"La sesión está pausada"}`. Conservar 400 para formato o datos inválidos, 401 para sesión inválida, 403 para permisos insuficientes, 404 para recurso ausente o ajeno, 409 para conflicto de estado, 429 para límites, 500 para error interno, 503 para indisponibilidad y 504 para espera agotada en el Gateway. Normalizar errores de validación de FastAPI a este formato.
+
+Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollama, 100 en el Gateway y 110 en Flutter. Para escrituras con respuesta incierta, consultar el estado antes de repetir y conservar la clave de reintento cuando exista.

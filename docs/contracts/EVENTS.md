@@ -1,0 +1,61 @@
+# Eventos de dominio | #5 y #17
+
+Usar el exchange durable de tipo topic `levelandlift.events` en el vhost `levelandlift`. La clave de enrutamiento coincide con eventType. Cada consumidor tiene una cola durable independiente, por ejemplo `progress-service.events` y `gamification-service.events`, con enlaces a las claves que necesita. Enviar JSON UTF-8 con entrega persistente.
+
+## Ejemplo para probar productores y consumidores
+
+```json
+{
+  "eventId":"a5ec3e26-10ab-40cd-a304-197632661742",
+  "eventType":"training.completed",
+  "version":1,
+  "occurredAt":"2027-01-04T20:30:00Z",
+  "source":"training-service",
+  "data":{
+    "userId":"550e8400-e29b-41d4-a716-446655440000",
+    "questId":"41afce64-b321-42bf-9100-292dc58653ab",
+    "revision":2,
+    "scheduledDate":"2027-01-04",
+    "completedAt":"2027-01-04T20:30:00Z",
+    "baseXp":1000,
+    "completionRate":1.0,
+    "exercises":[{"name":"Sentadilla","sets":3,"reps":10,"weightKg":20}]
+  }
+}
+```
+
+La versión describe el formato del mensaje. La revisión aumenta por sesión y permite descartar actualizaciones antiguas. Conservar eventId al reenviar. Todos los mensajes incluyen data.userId. Usar UUID para los identificadores nuevos, fechas locales para los días e instantes UTC para la auditoría. Excluir tokens, contraseñas y conversaciones.
+
+## Matriz de entrega v1
+
+| Clave | Productor | Consumidores | Datos adicionales mínimos |
+|---|---|---|---|
+| user.registered | auth-service | Gamificación | El userId basta para inicializar el jugador |
+| training.scheduled | training-service | Progreso, Notificaciones | questId, revision, scheduledDate, status, title |
+| training.rescheduled | training-service | Progreso, Notificaciones | questId, revision, originalScheduledDate, scheduledDate, status, title |
+| training.cancelled | training-service | Progreso, Notificaciones | questId, revision, scheduledDate |
+| training.paused | training-service | Progreso, Notificaciones | pauseId, start, end, reason, sessions |
+| training.resumed | training-service | Progreso, Notificaciones | pauseId, resumedOn, sessions |
+| training.completed | training-service | Gamificación, Progreso, Notificaciones | Campos del ejemplo, con resultados realizados |
+| progress.missed | progress-service | Gamificación | scheduledDate, una vez por atleta y día incumplido |
+| progress.compliance | progress-service | Gamificación | revision por usuario y objeto compliance del resumen |
+| progress.stagnated | progress-service | Notificaciones | exercise, weekStart |
+| player.level-up | gamification-service | Notificaciones | level, questId |
+| player.record | gamification-service | Notificaciones | questId, exercise |
+
+Emitir un evento por sesión creada, incluso al copiar semanas. En pausas y reanudaciones, sessions contiene questId, revision, scheduledDate y status por sesión afectada. El fin de pausa puede ser null. Las sesiones nuevas que caen dentro de una pausa se publican con estado PAUSED. Mantener el día de negocio en America/Guayaquil.
+
+## Entrega y consistencia
+
+1. El productor confirma el cambio y una fila outbox en la misma transacción local. El publicador reintenta los pendientes y marca el envío tras confirmación del broker y enrutamiento válido.
+2. El consumidor valida la versión y guarda el cambio y el par único consumidor/eventId en la misma transacción. Confirma la entrega después del commit. Ante duplicados ya confirmados responde con acuse sin repetir el efecto.
+3. Para fallos transitorios, reintentar con espera creciente hasta tres veces. Derivar mensajes incompatibles o agotados a una cola de fallidos por consumidor. Registrar eventId y motivo para permitir reprocesamiento.
+4. Proteger además las claves de negocio: una recompensa por questId, una penalización por usuario y día, un logro por usuario y tipo. Detectar saltos de revisión y reconciliar con el propietario antes de sobrescribir una proyección.
+
+## Cierre de misión y salud
+
+Para #3 y #14, acordar una autorización idempotente de Gamificación por usuario y questId antes del cierre. Validar HP y reservar la decisión. Si Gamificación está indisponible, devolver 503 antes de confirmar la misión. Entrenamientos verifica titularidad, estado y cumplimiento al confirmar. Si falla, liberar la autorización. Si se confirma, el evento liquida la recompensa una sola vez. Reconciliar autorizaciones pendientes consultando el estado de la misión antes de liberarlas. La interfaz puede mostrar la recompensa pendiente.
+
+## Pruebas entre equipos
+
+Freddy publica el ejemplo dos veces. Edith verifica una única recompensa y un aviso de cierre. Repetir con el consumidor detenido y reiniciarlo. Interrumpir el broker durante una escritura y comprobar que la fila pendiente sale al recuperarse. Verificar que una entrega inválida queda aislada y la siguiente válida avanza.
