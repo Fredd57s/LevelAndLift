@@ -1,0 +1,44 @@
+# Entrenamientos, issue 3
+
+Servicio Java 21, puerto interno 8082. Respeta [las rutas de Flutter](../../../docs/contracts/API_CONTRACTS.md) y mantiene el Gateway en legacy durante la extracción. El núcleo usa puertos de planificación, misiones, persistencia, reservas y eventos. El adaptador de transacciones serializa las escrituras por atleta con una fila propia en training_locks. Las pausas seleccionan solo identificadores y revisiones del intervalo y modifican las sesiones en bloque.
+
+## Pruebas desde la raíz
+
+```powershell
+.\backend\mvnw.cmd -f backend/services/training-service/pom.xml -ntp package
+$env:TRAINING_ARTIFACT_SOURCE='local'
+docker compose --profile training build training-service
+```
+
+Las pruebas usan H2 en memoria con Flyway y dobles HTTP locales de Autenticación y Gamificación. No necesitan Neon. El tiempo que imprime PAUSE incluye la petición HTTP y la validación simulada.
+
+## Base de datos y arranque
+
+Preparar level_training según la [guía de infraestructura](../../infrastructure/README.md). Con el propietario de migraciones y el endpoint directo de Neon, ejecutar Flyway CLI desde esta carpeta con FLYWAY_URL, FLYWAY_USER y FLYWAY_PASSWORD definidos solo en la sesión de migración.
+
+```powershell
+flyway -locations=filesystem:src/main/resources/db/migration migrate
+```
+
+La aplicación deja Flyway desactivado en ejecución normal para evitar permisos de creación. Usar en el .env raíz TRAINING_DB_URL con JDBC y TLS, TRAINING_DB_USER=level_training_app y TRAINING_DB_PASSWORD. Reiniciar el perfil con `docker compose --profile training up -d --build --wait`. El servicio queda sin puerto público. Comprobarlo con `docker compose exec training-service curl -fsS http://localhost:8082/health`. Para construir desde fuentes omitir TRAINING_ARTIFACT_SOURCE. Para usar el JAR local, recompilar tras los cambios.
+
+## Ensayo del historial
+
+Usar una copia aislada del origen y una base de ensayo vacía con V1 ya aplicada. Detener escrituras durante el ensayo. Definir los servicios de conexión origen_ensayo y training_ensayo en la configuración privada de PostgreSQL. Ejecutar desde una carpeta privada fuera del repositorio con las herramientas de PostgreSQL.
+
+```powershell
+pg_dump --dbname=service=origen_ensayo --data-only --no-owner --no-privileges --table=public.training_plans --table=public.training_pauses --table=public.routine_quests --table=public.quest_exercises --file=training.sql
+if ($LASTEXITCODE -eq 0) {
+  psql -X --dbname=service=training_ensayo --single-transaction -v ON_ERROR_STOP=1 -f training.sql
+}
+```
+
+El volcado usa columnas explícitas y conserva IDs, orden, estados, fechas, claves de reintento y ejecuciones. Las revisiones históricas comienzan en cero. Comparar conteos por atleta, ejercicios, pausas y cierres antes del corte. No se generan recompensas retroactivas. No repetir el volcado sobre un destino con datos. Proteger y retirar el archivo de ensayo al finalizar.
+
+## Acuerdos pendientes de integración
+
+- #13. GET /internal/auth/validate con Bearer devuelve userId y username. El servicio ignora la identidad enviada por Flutter.
+- #9 y #14. Se cuentan ejercicios con las series objetivo alcanzadas. Se acepta exactamente el 80 %. Una fecha futura bloquea registro y cierre según America/Guayaquil. Se conserva el registro tardío. Coordinar antes de exigir repeticiones.
+- Propuesta para #14. PUT /internal/gamification/reservations/{questId} con Bearer reserva por atleta y misión. 204 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE en la misma ruta libera ante rollback. Ambos deben ser idempotentes. Si el resultado de la transacción es incierto, reconciliar antes de liberar. Falta acordar con Gamificación la consulta interna para esa reconciliación.
+- #5 y #17. La misma transacción guarda el JSON v1 en training_outbox. Publicar payload con clave event_type y event_id estable. Marcar published_at solo tras confirmación del broker. El cierre devuelve recompensa pendiente. Los consumidores deben deduplicar. Ver [eventos](../../../docs/contracts/EVENTS.md).
+- #6 y #18. Mantener exercise_id como ID de ejecución y añadir por separado la referencia de catálogo. Coordinar las siguientes versiones de migración antes de trabajar en el perfil deportivo.
