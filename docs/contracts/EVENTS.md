@@ -26,6 +26,8 @@ Usar el exchange durable de tipo topic `levelandlift.events` en el vhost `levela
 
 La versión describe el formato del mensaje. La revisión aumenta por sesión y permite descartar actualizaciones antiguas. Conservar eventId al reenviar. Todos los mensajes incluyen data.userId. Usar UUID para los identificadores nuevos, fechas locales para los días e instantes UTC para la auditoría. Excluir tokens, contraseñas y conversaciones.
 
+La versión 1 permite agregar campos opcionales. Un cambio que elimine campos, cambie sus tipos o altere su significado requiere una nueva versión y coordinación con los consumidores antes de publicar. Cada tipo conserva el productor de la tabla. El sobre queda inmutable desde que se escribe en la outbox. En reintentos y reenvíos se conservan el cuerpo, eventId y occurredAt. El transporte usa el mismo eventId en messageId y el mismo eventType en type y routing key.
+
 ## Matriz de entrega v1
 
 | Clave | Productor | Consumidores | Datos adicionales mínimos |
@@ -51,6 +53,12 @@ Emitir un evento por sesión creada, incluso al copiar semanas. En pausas y rean
 2. El consumidor valida la versión y guarda el cambio y el par único consumidor/eventId en la misma transacción. Confirma la entrega después del commit. Ante duplicados ya confirmados responde con acuse sin repetir el efecto.
 3. Para fallos transitorios, reintentar con espera creciente hasta tres veces. Derivar mensajes incompatibles o agotados a una cola de fallidos por consumidor. Registrar eventId y motivo para permitir reprocesamiento.
 4. Proteger además las claves de negocio: una recompensa por questId, una penalización por usuario y día, un logro por usuario y tipo. Detectar saltos de revisión y reconciliar con el propietario antes de sobrescribir una proyección.
+
+## Publicación de Entrenamientos (#5)
+
+Entrenamientos escribe el JSON en training_outbox al confirmar su transacción. El publicador envía esa fila a RabbitMQ con entrega persistente, mandatory y confirmación del broker. Un retorno por falta de ruta, una confirmación negativa o un fallo de conexión conserva la fila pendiente. La espera entre intentos crece hasta cinco minutos. Ese reintento de publicación sigue activo hasta que haya confirmación. Las tres esperas del #17 corresponden al procesamiento de una entrega ya recibida por el consumidor.
+
+Compose declara las colas y enlaces con event-topology antes de arrancar los perfiles con servicios. El broker puede caer después del arranque y la API de Entrenamientos sigue guardando las operaciones que solo necesitan su base y dependencias HTTP. Al recuperar RabbitMQ, el publicador retoma las filas pendientes. Si el broker confirmó pero se perdió el commit de published_at, el mismo evento puede volver a entregarse. Los consumidores deduplican con sus inbox y claves de negocio.
 
 ## Cierre de misión y salud
 

@@ -9,7 +9,7 @@ public record HealthController(JdbcTemplate db) {
     @GetMapping("/health")
     Map<String,String> health() {
         db.queryForList("select id from routine_quests where false");
-        db.queryForList("select event_id from training_outbox where false");
+        db.queryForList("select event_id, attempts, next_attempt_at, last_error from training_outbox where false");
         return Map.of("status","UP");
     }
 }

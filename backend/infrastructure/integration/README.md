@@ -24,4 +24,21 @@ Desde la raíz, `.\backend\infrastructure\integration\smoke.ps1` crea una cuenta
 
 Entrenamientos autoriza el cierre mediante el contrato de Gamificación con X-Service-Token y el userId autenticado. Expone lecturas internas de proyección y de liquidación para reconciliar revisiones y recompensas. IA y Progreso intercambian métricas y sugerencias por usuario con ese mismo secreto interno. Las rutas internas quedan fuera del Gateway.
 
-training-outbox-local solo se usa en este entorno hasta integrar #5. Lee los eventos existentes de Entrenamientos, publica con confirmación de RabbitMQ y marca el registro después de confirmar el envío. Si vuelve a enviar un evento tras una interrupción, conserva su identificador para que el consumidor lo deduplique. El worker histórico de incumplimientos queda desactivado porque Entrenamientos aún carece de una lectura que confirme el cierre irreversible del día. Notificaciones se incorpora con el #16.
+El publicador de Entrenamientos reemplaza el relay temporal del entorno de integración. El worker histórico de incumplimientos queda desactivado porque Entrenamientos aún carece de una lectura que confirme el cierre irreversible del día.
+
+## Actualizar un entorno de prueba anterior al #5
+
+Con PostgreSQL de integración en ejecución, detener y retirar el contenedor anterior de training-outbox-local si existe. Desde la raíz, aplicar V2 a la base de prueba y reconstruir Entrenamientos y la herramienta de topología. Si se usa TRAINING_ARTIFACT_SOURCE=local, compilar primero el JAR con Maven.
+
+```powershell
+$localCompose = @('--env-file','.env.integration','-p','levelandlift-integracion',
+  '-f','compose.yaml','-f','backend/infrastructure/integration/compose.yaml','--profile','training')
+Get-Content backend/services/training-service/src/main/resources/db/migration/V2__training_outbox_retry.sql -Raw |
+  docker compose @localCompose exec -T postgres-test psql -X -1 -U postgres -d level_training -v ON_ERROR_STOP=1
+docker compose @localCompose build training-service event-topology
+.\backend\infrastructure\integration\local.ps1 Start
+```
+
+El publicador usa el mismo broker y conserva las filas de la outbox. Las variables antiguas TRAINING_RELAY_DATABASE_URL y TRAINING_RELAY_PASSWORD ya no se usan.
+
+Si la imagen de event-topology falla por el certificado de npm, aplicar el [procedimiento con la CA de confianza](../rabbitmq/README.md#docker-y-coordinación-t02t05) y usar el nombre de imagen `levelandlift-integracion-event-topology`.

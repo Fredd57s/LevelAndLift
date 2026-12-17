@@ -14,6 +14,8 @@ x-service: &service
   depends_on:
     rabbitmq:
       condition: service_healthy
+    event-topology:
+      condition: service_completed_successfully
 
 x-http: &http
   interval: 10s
@@ -40,7 +42,7 @@ services:
       retries: 5
 
   event-topology:
-    profiles: [events]
+    profiles: [events, auth, training, gamification, progress, ai, notification, services]
     build: ./backend/infrastructure/rabbitmq
     networks: [internal]
     depends_on:
@@ -105,6 +107,7 @@ services:
       TRAINING_DB_USER: ${TRAINING_DB_USER:-}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:-}
       TRAINING_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      TRAINING_OUTBOX_ENABLED: ${TRAINING_OUTBOX_ENABLED:-true}
     healthcheck:
       <<: *http
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
