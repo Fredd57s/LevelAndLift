@@ -19,6 +19,7 @@ $secret=[guid]::NewGuid().ToString('N')
 $containers=@()
 $networkCreated=$false
 $oldEnvironment=@{}
+$opsImage="level-events17-ops:$nonce"
 function Assert-Exit([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" } }
 function Set-TestEnvironment([string]$key,[string]$value) {
     if (-not $oldEnvironment.ContainsKey($key)) { $oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process') }
@@ -107,6 +108,11 @@ try {
         if ($runtimeUser.Trim() -ne '10001') { throw 'Container must run without root' }
         Write-Host 'PASS: image runs with a DML-only database role and Linux UID 10001.'
     }
+    if ($env:EVENTS17_ENABLED -eq 'true' -and -not $SkipImage) {
+        & docker build --label "level.notif16-test=$nonce" -t $opsImage (Join-Path $repoRoot 'backend/infrastructure/rabbitmq'); Assert-Exit 'Event operations Dockerfile'
+        & docker run --rm --network $network -e "RABBITMQ_HOST=$rabbit" -e RABBITMQ_USER=notification16 -e "RABBITMQ_PASSWORD=$password" -e RABBITMQ_VHOST=levelandlift $opsImage topology apply; Assert-Exit 'Containerized event bootstrap'
+        & docker run --rm --network $network -e "RABBITMQ_HOST=$rabbit" -e RABBITMQ_USER=notification16 -e "RABBITMQ_PASSWORD=$password" -e RABBITMQ_VHOST=levelandlift $opsImage stats; Assert-Exit 'Containerized event inspection'
+    }
     Write-Host 'PASS: #16 verified with disposable databases/broker and real T13/T14/T15/Gateway.'
 } catch {
     $logs=Join-Path $serviceRoot 'target/integration-containers'
@@ -122,6 +128,10 @@ try {
     if (-not $SkipImage) {
         $owner=& docker image inspect --format '{{index .Config.Labels "level.notif16-test"}}' $image 2>$null
         if ($LASTEXITCODE -eq 0 -and $owner -eq $nonce) { & docker image rm $image *> $null }
+    }
+    if ($env:EVENTS17_ENABLED -eq 'true' -and -not $SkipImage) {
+        $owner=& docker image inspect --format '{{index .Config.Labels "level.notif16-test"}}' $opsImage 2>$null
+        if ($LASTEXITCODE -eq 0 -and $owner -eq $nonce) { & docker image rm $opsImage *> $null }
     }
     foreach ($key in $oldEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key,$oldEnvironment[$key],'Process') }
     Pop-Location

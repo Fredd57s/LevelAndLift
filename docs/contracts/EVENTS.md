@@ -71,3 +71,7 @@ Ver el [contrato de Progreso](PROGRESS.md) para proyecciones, revisión diaria c
 ## Implementación y coordinación de #16
 
 El [contrato de Notificaciones](NOTIFICATIONS.md) define las claves de bandeja, preferencias, recordatorios y cancelaciones, junto con la entrega durable de reintentos/fallidos. T16 consume las salidas de T14/T15 y mantiene la interfaz para T22.
+
+## Integración de #17
+
+La [topología y guía de operación](../../backend/infrastructure/rabbitmq/README.md) centraliza rutas/versiones y documenta diagnósticos, reintentos, inspección y replay dirigido. Los tres consumidores utilizan recursos locales generados desde topology.json y ejecutan el mismo corpus de validación. Se conservan las colas existentes y las claves de inbox/negocio; el acuse sucede tras commit o transferencia confirmada.

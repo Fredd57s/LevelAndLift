@@ -19,6 +19,7 @@ import {Notifications} from '../src/core/service.js';
 import {DEFAULTS,localDay,stable,session,canonical,Failure} from '../src/core/model.js';
 import {scheduled,envelope} from './helpers.js';
 const env=process.env,active=!!env.NOTIF_TEST_DB_URL,today=localDay(new Date());
+const events17=env.EVENTS17_ENABLED==='true'?await import('../../../infrastructure/rabbitmq/test/cross-consumers.mjs'):null;
 const nextDay=d=>new Date(new Date(d+'T12:00:00Z').getTime()+86400000).toISOString().slice(0,10);
 const future=nextDay(today),later=new Date(future+'T12:00:00-05:00');
 async function wait(check,ms=60000){let last;const end=Date.now()+ms;while(Date.now()<end){try{if(await check())return;}catch(e){last=e;}await sleep(150);}throw new Error('Integration condition timed out: '+(last?.name??'false'));}
@@ -64,9 +65,10 @@ describe('T16 con PostgreSQL/RabbitMQ y T13/T14/T15/Gateway reales',{skip:!activ
     core=new Notifications({store,training:new Remote(config),clock:{now:()=>new Date(later)}});
     authPool=new pg.Pool({connectionString:env.NOTIF_TEST_AUTH_DB_URL,connectionTimeoutMillis:3000});authPool.on('error',()=>{});
     progressPool=new pg.Pool({connectionString:env.NOTIF_TEST_PROGRESS_DB_URL,connectionTimeoutMillis:3000});progressPool.on('error',()=>{});
+    if(events17){const c=await broker.connect();try{const ch=await broker.channel(c);await events17.bootstrap(ch,config.exchange);}finally{await c.close();}}
     auth=await java(env.NOTIF_TEST_AUTH_JAR,[...ds(env.NOTIF_TEST_AUTH_DB_URL),'--server.port='+ports[0],'--auth.broker.host=127.0.0.1','--auth.broker.port='+env.RABBITMQ_PORT,'--auth.broker.username=notification16','--auth.broker.password='+env.NOTIF_TEST_PASSWORD],'auth.log');await ready(authUrl);
     game=await java(env.NOTIF_TEST_GAME_JAR,[...ds(env.NOTIF_TEST_GAME_DB_URL),'--server.port='+ports[1],'--game.auth-url='+authUrl,'--game.progress-url='+progressUrl,'--game.training-url='+peerUrl,'--game.internal-token='+env.NOTIF_TEST_TOKEN,'--game.reconcile-enabled=false','--game.broker.host=127.0.0.1','--game.broker.port='+env.RABBITMQ_PORT,'--game.broker.user=notification16','--game.broker.password='+env.NOTIF_TEST_PASSWORD],'game.log');await ready(gameUrl);
-    progressEnv={...env,PROGRESS_DATABASE_URL:env.NOTIF_TEST_PROGRESS_DB_URL,PROGRESS_RUN_MIGRATIONS:'true',PROGRESS_DAILY_ENABLED:'false',PROGRESS_MESSAGING_ENABLED:'true',PROGRESS_INTERNAL_TOKEN:env.NOTIF_TEST_TOKEN,AUTH_URL:authUrl,TRAINING_URL:peerUrl,AI_URL:peerUrl};
+    progressEnv={...env,PROGRESS_DATABASE_URL:env.NOTIF_TEST_PROGRESS_DB_URL,PROGRESS_MIGRATION_DATABASE_URL:env.NOTIF_TEST_PROGRESS_DB_URL,PROGRESS_RUN_MIGRATIONS:'true',PROGRESS_DAILY_ENABLED:'false',PROGRESS_MESSAGING_ENABLED:'true',PROGRESS_INTERNAL_TOKEN:env.NOTIF_TEST_TOKEN,AUTH_URL:authUrl,TRAINING_URL:peerUrl,AI_URL:peerUrl};
     progress=launch(env.NOTIF_TEST_PYTHON,['-m','uvicorn','progress.app:create_app','--factory','--host','127.0.0.1','--port',String(ports[2])],'progress.log',{cwd:env.NOTIF_TEST_PROGRESS_ROOT,env:progressEnv});await ready(progressUrl);
     apiEnv={...env,NOTIFICATION_DATABASE_URL:config.databaseUrl,NOTIFICATION_PORT:String(ports[3]),AUTH_URL:authUrl,TRAINING_URL:peerUrl,NOTIFICATION_INTERNAL_TOKEN:config.secret,NOTIFICATION_MESSAGING_ENABLED:'true',NOTIFICATION_REMINDERS_ENABLED:'true'};
     api=launch(process.execPath,['src/main.js'],'notification.log',{env:apiEnv});await ready(url);
@@ -74,6 +76,19 @@ describe('T16 con PostgreSQL/RabbitMQ y T13/T14/T15/Gateway reales',{skip:!activ
     await wait(async()=>{try{await queueCount(QUEUE);return true;}catch{return false;}});
   });
   after(async()=>{for(const child of [...processes].reverse())await stop(child);for(const fd of handles)closeSync(fd);if(store)await store.close();if(authPool)await authPool.end();if(progressPool)await progressPool.end();if(peers)await new Promise(r=>peers.close(r));});
+
+  async function restartService(name){
+    const old={game,progress,notification:api}[name];if(!old)throw new Error('Unknown test consumer');
+    await stop(old);
+    const child=launch(old.spawnfile,old.spawnargs.slice(1),'events17-'+name+'-'+Date.now()+'.log',{
+      env:name==='progress'?progressEnv:name==='notification'?apiEnv:env,
+      ...(name==='progress'?{cwd:env.NOTIF_TEST_PROGRESS_ROOT}:{})});
+    if(name==='game')game=child;else if(name==='progress')progress=child;else api=child;
+    await ready(name==='game'?gameUrl:name==='progress'?progressUrl:url);
+  }
+  if(events17)events17.register(()=>({store,core,broker,config,env,snapshots,sql,count,consume,publish,register,http,data,root,p,completed,today,future,later,wait,
+    authUrl,gameUrl,progressUrl,url,edge,progressEnv,launch,ds,
+    stopService:name=>stop({game,progress,notification:api}[name]),restartService}));
 
   it('propietario, conteo, lectura idempotente y revocación a través del Gateway',async()=>{
     const a=await register(),b=await register(),e=root('player.level-up',a.id,{level:2,questId:randomUUID()});await publish(e);await publish(e);

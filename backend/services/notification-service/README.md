@@ -100,3 +100,7 @@ npm test
 El script necesita Node 24, Python 3.13, JDK 21/Maven y Docker Desktop Linux. Crea credenciales efímeras, un PostgreSQL con cuatro bases independientes y RabbitMQ propios. Ejecuta pruebas de Node, regresiones de T13/T14/T15/Gateway y una integración con esos servicios reales. Solo el extremo de instantánea/días de T03 se simula porque su microservicio aún está ausente.
 
 Cubre propiedad, conteos >100, preferencias, reintentos concurrentes, lectura idempotente, cancelación/reprogramación, entrega automática y conciliada, productores reales de misión/nivel/récord/estancamiento, mensajes inválidos/fallidos, rollback, reinicio del consumidor y broker, migración/actualización de esquema y caída de PostgreSQL. Construye/arranca la imagen y prueba una escritura con rol PostgreSQL DML y usuario Linux sin root. No usa .env, Neon ni bases privadas; limpia solo sus recursos con etiqueta única. Admite -MavenCommand, -PythonCommand y -SkipImage. Si la red local usa raíces de confianza del sistema, Node 24 permite NODE_USE_SYSTEM_CA=1; no se desactiva TLS.
+
+## Integración de eventos #17
+
+La topología/versiones se leen del recurso generado desde [el contrato común y su guía de operación](../../infrastructure/rabbitmq/README.md). La verificación conjunta de reinicio tras commit sin ack, fallidos observables y replay dirigido se ejecuta desde `backend/infrastructure/rabbitmq/scripts/verify.ps1`. Las cabeceras antiguas de reintento se conservan junto con el diagnóstico uniforme de #17.

@@ -2,7 +2,8 @@ import amqp from 'amqplib';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {decode,KINDS} from './codec.js';
 import {Failure,uid} from '../core/model.js';
-export const QUEUE='notification-service.events',DELIVERY='notification-service.delivery',FAILED='notification-service.failed';
+import {CONTRACT,SPEC,retryCount} from './topology.js';
+export const QUEUE=SPEC.queue,DELIVERY=SPEC.deliveryExchange,FAILED=SPEC.failedQueue;
 export async function pause(ms,signal){try{await sleep(ms,undefined,{signal});}catch(e){if(e.name!=='AbortError')throw e;}}
 export async function deadline(work,ms=5000){let timer;try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('AMQP confirm timeout')),ms);})]);}finally{clearTimeout(timer);}}
 export class Broker {
@@ -22,7 +23,7 @@ export class Broker {
     await ch.assertQueue(QUEUE,{durable:true});await ch.bindQueue(QUEUE,DELIVERY,'work');
     for(const kind of KINDS)await ch.bindQueue(QUEUE,this.settings.exchange,kind);
     await ch.assertQueue(FAILED,{durable:true});await ch.bindQueue(FAILED,FAILED,'failed');
-    for(const [i,ttl] of [1000,5000,15000].entries()){
+    for(const [i,ttl] of CONTRACT.retryDelaysMs.entries()){
       const q=`${QUEUE}.retry.${i+1}`;
       await ch.assertQueue(q,{durable:true,arguments:{'x-message-ttl':ttl,'x-dead-letter-exchange':DELIVERY,'x-dead-letter-routing-key':'work'}});
       await ch.bindQueue(q,DELIVERY,`retry.${i+1}`);
@@ -32,20 +33,32 @@ export class Broker {
 export class Consumer {
   constructor(broker,service){this.broker=broker;this.service=service;}
   async process(ch,msg){
-    let id='unparsed';try{id=uid(msg.properties.messageId);}catch{}
+    let id='unparsed',type='unparsed';try{id=uid(msg.properties.messageId);}catch{}
+    const headers={...msg.properties.headers},publicDelivery=msg.fields.exchange===this.broker.settings.exchange;
+    const originalExchange=publicDelivery?msg.fields.exchange:headers['x-event-original-exchange']??this.broker.settings.exchange;
+    const originalKey=publicDelivery?msg.fields.routingKey:headers['x-event-original-routing-key']??msg.properties.type;
     try{
-      const event=decode(msg.content);id=event.eventId;
-      if(msg.fields.exchange!==DELIVERY && msg.fields.routingKey!==event.eventType)throw new Failure(400,'Clave de enrutamiento incompatible');
+      const event=decode(msg.content);id=event.eventId;type=event.eventType;
+      if(![this.broker.settings.exchange,DELIVERY].includes(msg.fields.exchange))throw new Failure(400,'Exchange incompatible');
+      if((publicDelivery&&msg.fields.routingKey!==type)||(!publicDelivery&&originalKey&&originalKey!==type))throw new Failure(400,'Clave de enrutamiento incompatible');
+      if(msg.properties.messageId!==undefined&&msg.properties.messageId!==id)throw new Failure(400,'messageId no coincide con eventId');
+      if(msg.properties.type!==undefined&&msg.properties.type!==type)throw new Failure(400,'Tipo AMQP incompatible');
+      if(msg.properties.contentType&&msg.properties.contentType.split(';')[0].trim().toLowerCase()!=='application/json')throw new Failure(400,'Contenido AMQP incompatible');
+      if(msg.properties.contentEncoding&&msg.properties.contentEncoding.toLowerCase().replaceAll('-','')!=='utf8')throw new Failure(400,'Codificación AMQP incompatible');
       await this.service.consume(event);
     }catch(error){
-      const headers={...msg.properties.headers};let count=headers['notification-retry-count'];
-      count=Number.isSafeInteger(count)?Math.min(3,Math.max(0,count)):0;
-      const permanent=error instanceof Failure && error.status<500;
-      const failed=permanent||count>=3,exchange=failed?FAILED:DELIVERY,key=failed?'failed':`retry.${count+1}`;
-      headers['notification-retry-count']=count+1;
-      headers['notification-failure']=error instanceof Failure?error.message:(error.code??error.name);
+      const count=retryCount(headers,msg.fields.exchange,this.broker.settings.exchange);
+      const permanent=error instanceof Failure&&error.status<500,exhausted=count>=CONTRACT.maxRetries;
+      const category=permanent?'permanent':exhausted?'exhausted':'retry';
+      const exchange=permanent||exhausted?FAILED:DELIVERY,key=permanent||exhausted?'failed':`retry.${count+1}`;
+      const at=new Date().toISOString(),reason=error instanceof Failure?error.message:(error.code??error.name);
+      Object.assign(headers,{'x-event-consumer':'notification-service','x-event-id':id,'x-event-type':type,
+        'x-event-retry-count':count+1,'x-event-original-exchange':originalExchange,'x-event-original-routing-key':originalKey??type,
+        'x-event-failure-category':category,'x-event-failure-reason':reason,'x-event-last-failed-at':at,
+        [SPEC.retryHeader]:count+1,[SPEC.failureHeader]:reason});
+      headers['x-event-first-failed-at']??=at;
       await this.broker.confirmed(ch,exchange,key,msg.content,{messageId:msg.properties.messageId,type:msg.properties.type,headers});
-      console.warn('Notification event',id,'routed to',key,error.code??error.name);
+      console.warn('Notification event',id,'category='+category,'retries='+(count+1),'reason='+(error.code??error.name));
     }
     ch.ack(msg);
   }

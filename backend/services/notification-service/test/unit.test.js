@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {CONTRACT,SPEC,retryCount} from '../src/adapters/topology.js';
 import {DEFAULTS,Failure,localDay,dueAt,date,instant,preferences,stable,session} from '../src/core/model.js';
 import {decode} from '../src/adapters/codec.js';
 import {Broker,Consumer,deadline} from '../src/adapters/rabbit.js';
@@ -47,5 +49,19 @@ test('fechas/hora sin zona y revisiones booleanas son inválidas',()=>{assert.th
 test('identificadores de salida son estables y separados por clave',()=>{assert.equal(stable('a'),stable('a'));assert.notEqual(stable('a'),stable('b'));});
 test('corte de migración suprime avisos históricos sin omitir deduplicación',async()=>{const w=world();await w.service.getPreferences(USER);w.store.db.users.get(USER).cutoff=new Date('2026-12-17T00:00:00Z');await w.service.consume(level());assert.equal(w.messages().length,0);assert.equal(w.store.db.effects.size,1);assert.equal(w.store.db.inbox.size,1);});
 test('confirmación Rabbit sin ruta se considera fallo',async()=>{const b=new Broker({}),listeners=new Map();const ch={on:(e,f)=>listeners.set(e,f),off:e=>listeners.delete(e),publish:(ex,key,body,opt,cb)=>{listeners.get('return')();cb(null);}};await assert.rejects(b.confirmed(ch,'e','k',Buffer.from('{}')));});
-test('el original no se confirma si falla transferir a retry/fallidos',async()=>{let ack=0;const c=new Consumer({confirmed:async()=>{throw new Error('down');}},{consume:async()=>{throw new Error('db');}});await assert.rejects(c.process({ack:()=>ack++},{properties:{},fields:{exchange:'e',routingKey:'x'},content:Buffer.from('{}')}));assert.equal(ack,0);});
+test('el original no se confirma si falla transferir a retry/fallidos',async()=>{let ack=0;const c=new Consumer({settings:{exchange:'e'},confirmed:async()=>{throw new Error('down');}},{consume:async()=>{throw new Error('db');}});await assert.rejects(c.process({ack:()=>ack++},{properties:{},fields:{exchange:'e',routingKey:'x'},content:Buffer.from('{}')}));assert.equal(ack,0);});
 test('espera de confirms tiene límite',async()=>{await assert.rejects(deadline(new Promise(()=>{}),10));});
+
+const vectors=JSON.parse(await readFile(new URL('./event-contract-vectors.json',import.meta.url),'utf8')).vectors;
+for(const v of vectors)test('shared event contract: '+v.name,()=>{
+  const bytes=v.oversized?Buffer.alloc(CONTRACT.maxBodyBytes+1):v.hex?Buffer.from(v.hex,'hex'):Buffer.from(v.body);
+  if(v.valid)assert.equal(decode(bytes).eventType,'training.completed');else assert.throws(()=>decode(bytes),Failure);
+});
+test('producer retry headers cannot skip the bounded retry budget',()=>{assert.equal(retryCount({'x-event-retry-count':999},'events','events'),0);assert.equal(retryCount({'notification-retry-count':2},'private','events'),2);assert.equal(retryCount({'x-event-retry-count':99},'private','events'),3);});
+
+test('committed Node use case is not republished if its ack fails',async()=>{
+  let committed=0,published=0;const e=envelope('player.level-up',{level:2,questId:randomUUID()});
+  const c=new Consumer({settings:{exchange:'events'},confirmed:async()=>published++},{consume:async()=>committed++});
+  await assert.rejects(c.process({ack:()=>{throw new Error('transport lost');}},{properties:{messageId:e.eventId,type:e.eventType},fields:{exchange:'events',routingKey:e.eventType},content:Buffer.from(JSON.stringify(e))}));
+  assert.equal(committed,1);assert.equal(published,0);
+});
