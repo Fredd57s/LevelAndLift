@@ -7,4 +7,6 @@ import java.util.List;
 public interface AiChatPort {
 
     String reply(List<ChatMessage> messages);
+
+    default String replyWithContext(List<ChatMessage> messages, java.util.Map<String,Object> context) { return reply(messages); }
 }

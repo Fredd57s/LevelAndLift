@@ -11,7 +11,13 @@ import org.springframework.context.annotation.Configuration;
 public class AiChatConfig {
 
     @Bean
-    public AiChatUseCase aiChatUseCase(AiChatPort aiChatPort) {
-        return new AiChatService(aiChatPort);
+    public AiChatUseCase aiChatUseCase(AiChatPort aiChatPort, com.level_and_lift.athleteprofile.application.ProfileService profiles) {
+        return new AiChatService(aiChatPort, owner -> {
+            try { return profiles.authorizedContext(owner); }
+            catch (org.springframework.dao.DataAccessException ex) {
+                // An unavailable profile never grants permission or falls back to client data.
+                return java.util.Map.of();
+            }
+        });
     }
 }

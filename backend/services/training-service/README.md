@@ -39,6 +39,16 @@ El volcado usa columnas explícitas y conserva IDs, orden, estados, fechas, clav
 
 - #13. GET /internal/auth/validate con Bearer devuelve userId y username. El servicio ignora la identidad enviada por Flutter.
 - #9 y #14. Se cuentan ejercicios con las series objetivo alcanzadas. Se acepta exactamente el 80 %. Una fecha futura bloquea registro y cierre según America/Guayaquil. Se conserva el registro tardío. Coordinar antes de exigir repeticiones.
-- Propuesta para #14. PUT /internal/gamification/reservations/{questId} con Bearer reserva por atleta y misión. 204 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE en la misma ruta libera ante rollback. Ambos deben ser idempotentes. Si el resultado de la transacción es incierto, reconciliar antes de liberar. Falta acordar con Gamificación la consulta interna para esa reconciliación.
+- Contrato integrado con #14. PUT /internal/gamification/reservations/{questId} con `X-Service-Token` y cuerpo `{userId}` reserva por atleta y misión. 200 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE en la misma ruta con `?userId=...` libera ante rollback y responde 204. Ambos deben ser idempotentes. Si el resultado de la transacción es incierto, reconciliar antes de liberar. La reconciliación usa `/internal/training/quests/{id}/settlement`, protegida con el secreto interno.
 - #5 y #17. La misma transacción guarda el JSON v1 en training_outbox. Publicar payload con clave event_type y event_id estable. Marcar published_at solo tras confirmación del broker. El cierre devuelve recompensa pendiente. Los consumidores deben deduplicar. Ver [eventos](../../../docs/contracts/EVENTS.md).
 - #6 y #18. Mantener exercise_id como ID de ejecución y añadir por separado la referencia de catálogo. Coordinar las siguientes versiones de migración antes de trabajar en el perfil deportivo.
+
+## Perfil deportivo T18 integrado
+
+GET/PUT `/api/athlete/profile` usa el dueño validado por el interceptor de T03, la misma base y transacciones. Las fuentes compartidas están en `backend/features/athlete-profile` y se importan mediante `ProfileModule`; no existe una segunda aplicación de Entrenamientos.
+
+El perfil usa la migración de `classpath:db/profile` y el historial `profile_schema_history`, independientes de V1 de Entrenamientos. Ejecutar una vez el jar con `--profile.migrate-on-start=true --profile.exit-after-migrate=true --spring.main.web-application-type=none` utilizando la cuenta de migración sobre una base T03 preparada. En producción conservar Flyway y las migraciones del perfil desactivados en la cuenta de aplicación.
+
+El contexto autorizado se lee mediante `/internal/training/profile-context/{userId}` con `TRAINING_PROFILE_CONTEXT_TOKEN`; este secreto no reemplaza `TRAINING_INTERNAL_TOKEN` usado por las reservas y otras lecturas. [Contrato completo](../../../docs/contracts/ATHLETE_PROFILE.md).
+
+El Dockerfile ahora utiliza contexto `backend/` para compilar las fuentes compartidas. Desde la raíz: `docker build -f backend/services/training-service/Dockerfile -t level-training backend`; admite `--build-arg ARTIFACT_SOURCE=local` con `target/training-service.jar` ya compilado. Compose utiliza ese contexto automáticamente.

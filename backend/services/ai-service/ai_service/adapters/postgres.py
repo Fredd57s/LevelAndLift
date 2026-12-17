@@ -30,7 +30,7 @@ class Postgres:
 
     async def ready(self):
         async with self._connection() as db:
-            await db.execute("SELECT id FROM ai_conversations WHERE false")
+            await db.execute("SELECT id, profile_revision FROM ai_conversations WHERE false")
             await db.execute("SELECT id FROM training_suggestions WHERE false")
 
     async def conversations(self, owner, limit, offset):
@@ -57,15 +57,15 @@ class Postgres:
         async with self._connection() as db:
             if conversation.version == 1:
                 await db.execute("""
-                    INSERT INTO ai_conversations(id, owner_id, title, messages, created_at, updated_at)
-                    VALUES (%s,%s,%s,%s,%s,%s)
+                    INSERT INTO ai_conversations(id, owner_id, title, messages, created_at, updated_at, profile_revision)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)
                     """, (conversation.id, conversation.owner_id, conversation.title,
-                          messages, conversation.created_at, conversation.updated_at))
+                          messages, conversation.created_at, conversation.updated_at, conversation.profile_revision))
                 return
             result = await db.execute("""
-                UPDATE ai_conversations SET messages=%s, updated_at=%s, version=%s
+                UPDATE ai_conversations SET messages=%s, updated_at=%s, version=%s, profile_revision=%s
                 WHERE id=%s AND owner_id=%s AND version=%s
-                """, (messages, conversation.updated_at, conversation.version,
+                """, (messages, conversation.updated_at, conversation.version, conversation.profile_revision,
                       conversation.id, conversation.owner_id, conversation.version - 1))
             if result.rowcount == 0:
                 raise ServiceError(409, "La conversación cambió. Actualiza el historial")

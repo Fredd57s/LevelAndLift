@@ -57,6 +57,7 @@ public class GatewayApplication {
             .route("public-auth", r -> r.method("POST").and().path("/api/auth/login", "/api/auth/register")
                 .uri(config.target(config.auth())))
             .route("logout", r -> r.method("POST").and().path("/api/auth/logout").uri(config.target(config.auth())))
+            .route("athlete-profile", r -> r.method("GET", "PUT").and().path("/api/athlete/profile").uri(config.target(config.training())))
             .route("list", r -> r.method("GET").and().path("/api/quests").uri(config.target(config.training())))
             .route("schedule", r -> r.method("POST").and().path("/api/quests", "/api/quests/complete",
                 "/api/planning/schedule", "/api/planning/copy-week", "/api/planning/pause", "/api/planning/resume")

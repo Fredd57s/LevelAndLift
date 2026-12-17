@@ -94,7 +94,8 @@ services:
     <<: *service
     profiles: [training, services]
     build:
-      context: ./backend/services/training-service
+      context: ./backend
+      dockerfile: services/training-service/Dockerfile
       args:
         ARTIFACT_SOURCE: ${TRAINING_ARTIFACT_SOURCE:-build}
     environment:
@@ -104,7 +105,9 @@ services:
       TRAINING_DB_URL: ${TRAINING_DB_URL:-}
       TRAINING_DB_USER: ${TRAINING_DB_USER:-}
       TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:-}
+      TRAINING_PROFILE_RUN_MIGRATIONS: "false"
       TRAINING_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      TRAINING_PROFILE_CONTEXT_TOKEN: ${TRAINING_PROFILE_CONTEXT_TOKEN:-}
     healthcheck:
       <<: *http
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
@@ -153,6 +156,7 @@ services:
     environment:
       <<: *broker
       AI_DATABASE_URL: ${AI_DATABASE_URL:-}
+      TRAINING_PROFILE_CONTEXT_TOKEN: ${TRAINING_PROFILE_CONTEXT_TOKEN:-}
       AI_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
       AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
       TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}

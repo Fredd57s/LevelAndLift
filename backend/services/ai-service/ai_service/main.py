@@ -52,7 +52,7 @@ async def lifespan(app):
         service_token = os.environ.get("AI_INTERNAL_TOKEN", "")
         app.state.service_token = service_token
         context = Context(client, _url("TRAINING_URL", "http://training-service:8082"),
-                          _url("PROGRESS_URL", "http://progress-service:8084"), service_token)
+                          _url("PROGRESS_URL", "http://progress-service:8084"), service_token, os.environ.get("TRAINING_PROFILE_CONTEXT_TOKEN", ""))
         zone = ZoneInfo(os.environ.get("APP_TIME_ZONE", "America/Guayaquil"))
         timeout = float(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "90"))
         if not 0 < timeout <= 90:
@@ -93,6 +93,7 @@ async def health(request: Request):
     try:
         async with asyncio.timeout(3):
             await service.store.ready()
+            await service.context.approved_profile(UUID(int=0))
             if await service.generator.available():
                 return {"status": "UP"}
     except (ServiceError, TimeoutError):

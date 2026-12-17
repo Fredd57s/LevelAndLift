@@ -21,6 +21,9 @@
   </dependencies>
   <build>
     <finalName>training-service</finalName>
-    <plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins>
+    <plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.1</version><executions>
+<execution><id>profile-source</id><phase>generate-sources</phase><goals><goal>add-source</goal></goals><configuration><sources><source>${project.basedir}/../../features/athlete-profile/src/main/java</source></sources></configuration></execution>
+<execution><id>profile-resources</id><phase>generate-resources</phase><goals><goal>add-resource</goal></goals><configuration><resources><resource><directory>${project.basedir}/../../features/athlete-profile/src/main/resources</directory></resource></resources></configuration></execution>
+</executions></plugin><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins>
   </build>
 </project>

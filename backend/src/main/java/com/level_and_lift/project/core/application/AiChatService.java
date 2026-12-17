@@ -10,9 +10,15 @@ import java.util.List;
 public final class AiChatService implements AiChatUseCase {
 
     private final AiChatPort ai;
+    private final com.level_and_lift.project.ports.outbound.AuthorizedProfilePort profiles;
 
     public AiChatService(AiChatPort ai) {
+        this(ai, user -> java.util.Map.of());
+    }
+
+    public AiChatService(AiChatPort ai, com.level_and_lift.project.ports.outbound.AuthorizedProfilePort profiles) {
         this.ai = ai;
+        this.profiles = profiles;
     }
 
     @Override
@@ -76,6 +82,6 @@ public final class AiChatService implements AiChatUseCase {
             );
         }
 
-        return ai.reply(List.copyOf(clean));
+        return ai.replyWithContext(List.copyOf(clean), profiles.context(userId));
     }
 }

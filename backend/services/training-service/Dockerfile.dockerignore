@@ -1,0 +1,12 @@
+**
+!features/
+!features/athlete-profile/
+!features/athlete-profile/src/
+!features/athlete-profile/src/**
+!services/
+!services/training-service/
+!services/training-service/pom.xml
+!services/training-service/src/
+!services/training-service/src/**
+!services/training-service/target/
+!services/training-service/target/training-service.jar

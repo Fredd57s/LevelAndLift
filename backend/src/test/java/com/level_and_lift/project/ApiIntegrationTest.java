@@ -11,7 +11,7 @@ import java.util.*;
 import java.time.*;
 import java.util.regex.*;
 import static org.junit.jupiter.api.Assertions.*;
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties="profile.migrate-on-start=true")
 class ApiIntegrationTest {
     @Test void scheduledSessionsPauseResumeAndRepeatedExerciseSaves()throws Exception {
         String token=field(account(),"token"),other=field(account(),"token");
@@ -39,6 +39,15 @@ class ApiIntegrationTest {
         assertEquals(204,call("PUT",path,token,"{\"sets\":3,\"reps\":10,\"weightKg\":20}").statusCode());
         assertEquals(200,call("POST","/api/quests/complete",token,"{\"questId\":\""+quest+"\"}").statusCode());
         assertTrue(call("GET","/api/player/stats",token,null).body().contains("\"streakDays\":1"));
+    }
+    @Test void sportsProfileUsesExistingSessionAndSurvivesNewHttpReads() throws Exception {
+        String token = field(account(), "token"), other = field(account(), "token");
+        assertEquals(401, call("GET", "/api/athlete/profile", null, null).statusCode());
+        var saved = call("PUT", "/api/athlete/profile", token, "{\"version\":0,\"goal\":\"STRENGTH\",\"sharedFields\":[\"goal\"]}");
+        assertEquals(200, saved.statusCode(), saved.body());
+        assertTrue(call("GET", "/api/athlete/profile", token, null).body().contains("STRENGTH"));
+        assertFalse(call("GET", "/api/athlete/profile", other, null).body().contains("STRENGTH"));
+        assertEquals(409, call("PUT", "/api/athlete/profile", token, "{\"version\":0}").statusCode());
     }
     @Autowired Environment env;
     @Autowired RoutineQuestRepositoryPort quests;

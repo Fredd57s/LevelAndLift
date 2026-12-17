@@ -2,7 +2,7 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from .core.models import Conversation, Message, Suggestion
+from .core.models import Conversation, Message, Suggestion, ProfileContext
 
 
 class Generator(Protocol):
@@ -10,6 +10,8 @@ class Generator(Protocol):
 
 
 class SportsContext(Protocol):
+    async def approved_profile(self, owner: UUID) -> ProfileContext: ...
+
     async def load(self, owner: UUID, token: str, quest_id: str | None,
                    exercise: str | None) -> dict: ...
 
