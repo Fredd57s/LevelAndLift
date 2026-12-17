@@ -16,7 +16,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "spring.datasource.url=jdbc:h2:mem:training;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-    "spring.datasource.username=sa","spring.datasource.password=","spring.flyway.enabled=true"})
+    "spring.datasource.username=sa","spring.datasource.password=","spring.flyway.enabled=true",
+    "training.outbox.enabled=false"})
 class TrainingTest {
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;

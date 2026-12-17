@@ -12,6 +12,12 @@ docker compose --profile training build training-service
 
 Las pruebas usan H2 en memoria con Flyway y dobles HTTP locales de Autenticación y Gamificación. No necesitan Neon. El tiempo que imprime PAUSE incluye la petición HTTP y la validación simulada.
 
+Para comprobar rollback, caída del broker, confirmación, enrutamiento y reenvío con PostgreSQL y RabbitMQ reales en contenedores desechables, ejecutar desde la raíz:
+
+```powershell
+.\backend\services\training-service\scripts\verify-outbox.ps1
+```
+
 ## Base de datos y arranque
 
 Preparar level_training según la [guía de infraestructura](../../infrastructure/README.md). Con el propietario de migraciones y el endpoint directo de Neon, ejecutar Flyway CLI desde esta carpeta con FLYWAY_URL, FLYWAY_USER y FLYWAY_PASSWORD definidos solo en la sesión de migración.
@@ -21,6 +27,10 @@ flyway -locations=filesystem:src/main/resources/db/migration migrate
 ```
 
 La aplicación deja Flyway desactivado en ejecución normal para evitar permisos de creación. Usar en el .env raíz TRAINING_DB_URL con JDBC y TLS, TRAINING_DB_USER=level_training_app y TRAINING_DB_PASSWORD. Reiniciar el perfil con `docker compose --profile training up -d --build --wait`. El servicio queda sin puerto público. Comprobarlo con `docker compose exec training-service curl -fsS http://localhost:8082/health`. Para construir desde fuentes omitir TRAINING_ARTIFACT_SOURCE. Para usar el JAR local, recompilar tras los cambios.
+
+V2 añade la espera y el diagnóstico del publicador sin borrar el historial. Aplicarla antes de arrancar la nueva imagen. Compose ejecuta event-topology antes de Entrenamientos para dejar listas las colas del #17. El publicador queda activo por defecto y usa RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_USER, RABBITMQ_PASSWORD, RABBITMQ_VHOST y RABBITMQ_EXCHANGE. TRAINING_OUTBOX_ENABLED=false permite detenerlo durante una intervención. /health sigue comprobando PostgreSQL. Si se interrumpe RabbitMQ, los eventos se conservan y el worker los vuelve a intentar cuando venza su espera.
+
+Para ver pendientes, filtrar training_outbox por published_at IS NULL. Los campos attempts, next_attempt_at y last_error permiten diagnosticar la espera. Los cuerpos permanecen en la base para la reconciliación de cierres.
 
 ## Ensayo del historial
 
@@ -39,6 +49,6 @@ El volcado usa columnas explícitas y conserva IDs, orden, estados, fechas, clav
 
 - #13. GET /internal/auth/validate con Bearer devuelve userId y username. El servicio ignora la identidad enviada por Flutter.
 - #9 y #14. Se cuentan ejercicios con las series objetivo alcanzadas. Se acepta exactamente el 80 %. Una fecha futura bloquea registro y cierre según America/Guayaquil. Se conserva el registro tardío. Coordinar antes de exigir repeticiones.
-- Propuesta para #14. PUT /internal/gamification/reservations/{questId} con Bearer reserva por atleta y misión. 204 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE en la misma ruta libera ante rollback. Ambos deben ser idempotentes. Si el resultado de la transacción es incierto, reconciliar antes de liberar. Falta acordar con Gamificación la consulta interna para esa reconciliación.
-- #5 y #17. La misma transacción guarda el JSON v1 en training_outbox. Publicar payload con clave event_type y event_id estable. Marcar published_at solo tras confirmación del broker. El cierre devuelve recompensa pendiente. Los consumidores deben deduplicar. Ver [eventos](../../../docs/contracts/EVENTS.md).
+- #14. Entrenamientos reserva por atleta y misión mediante el token de servicios. Un 200 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE libera ante rollback. Gamificación puede consultar la liquidación antes de liberar una autorización incierta. Ver [Gamificación](../../../docs/contracts/GAMIFICATION.md).
+- #5 y #17. El cierre devuelve recompensa pendiente. El publicador conserva eventId al reintentar y los consumidores deduplican. Ver [eventos](../../../docs/contracts/EVENTS.md).
 - #6 y #18. Mantener exercise_id como ID de ejecución y añadir por separado la referencia de catálogo. Coordinar las siguientes versiones de migración antes de trabajar en el perfil deportivo.

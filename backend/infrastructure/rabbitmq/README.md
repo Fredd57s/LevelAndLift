@@ -82,7 +82,7 @@ Espera confirms y enrutamiento, escribe/sincroniza una auditoría de metadatos y
 
 ## Docker y coordinación T02/T05
 
-El perfil opcional `events` de Compose agrega la herramienta de operación, sin cambiar el arranque normal o las rutas del Gateway:
+El perfil `events` de Compose activa la herramienta de operación por separado. Los perfiles de servicios ejecutan `event-topology` con `topology apply` después de que RabbitMQ quede saludable. El arranque espera a que termine esa declaración, de modo que las colas durables ya estén enlazadas cuando publiquen los servicios:
 
 ```powershell
 # Desde la raíz, con credenciales locales ya configuradas:
@@ -92,6 +92,8 @@ docker compose --profile events run --rm event-topology peek progress-service
 ```
 
 La herramienta utiliza la red interna y ejecuta sin root. El volumen event-replay-audit conserva su auditoría de `/app/target` entre ejecuciones de Compose. Los consumidores también pueden declarar su topología al iniciar, pero el bootstrap permite dejar colas listas antes de que arranquen para recibir eventos pendientes. No se abre una consola de administración ni un endpoint público de replay.
+
+Si la red usa una CA privada de confianza para el registro npm, construir la imagen con BuildKit y `docker build --secret id=npm_ca,src=ca.pem -t levelandlift-event-topology backend/infrastructure/rabbitmq`. Usar el prefijo del proyecto Compose en el nombre de la imagen. La CA se monta solo durante la instalación de dependencias. Después usar la imagen ya construida con `docker compose up --no-build`.
 
 Para separar cuentas, T02/T05 deben conceder a cada consumidor configurar/leer sus colas, enlazar el exchange de dominio y escribir sus destinos privados; T14/T15 además publican sus eventos de dominio. Autenticación requiere publicar, no leer las colas de otros dominios. La cuenta de bootstrap requiere declarar las tres topologías y la de operación leer el fallido y escribir la entrega privada seleccionada. No se provisionaron credenciales reales desde esta rama.
 

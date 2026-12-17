@@ -6,6 +6,7 @@ import com.level_and_lift.training.ports.outbound.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 
@@ -51,7 +52,13 @@ public record Outbox(JdbcTemplate db, ObjectMapper json, Clock clock) implements
         Instant time=clock.instant();
         String payload=json.writeValueAsString(Map.of("eventId",id,"eventType",type,"version",1,
             "occurredAt",time,"source","training-service","data",data));
-        db.update("insert into training_outbox(event_id,event_type,occurred_at,payload) values (?,?,?,?)",
-            id,type,java.sql.Timestamp.from(time),payload);
+        if (payload.getBytes(StandardCharsets.UTF_8).length > TrainingEventPublisher.MAX_BODY_BYTES) {
+            throw new IllegalArgumentException("El cambio afecta demasiadas sesiones en una sola operación");
+        }
+        var timestamp=java.sql.Timestamp.from(time);
+        db.update("""
+            insert into training_outbox(event_id,event_type,occurred_at,payload,next_attempt_at)
+            values (?,?,?,?,?)
+            """,id,type,timestamp,payload,timestamp);
     }
 }
