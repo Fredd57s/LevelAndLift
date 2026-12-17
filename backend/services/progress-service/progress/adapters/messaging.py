@@ -1,16 +1,17 @@
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone
 import json
 import logging
 import pika
 from psycopg2.extras import Json
 from progress.core.model import Failure, canonical, uid
 from .codec import decode, KINDS
+from .topology import CONTRACT, SPEC, retry_count
 
 LOG = logging.getLogger(__name__)
-QUEUE = "progress-service.events"
-DELIVERY = "progress-service.delivery"
-FAILED = "progress-service.failed"
+QUEUE = SPEC["queue"]
+DELIVERY = SPEC["deliveryExchange"]
+FAILED = SPEC["failedQueue"]
 
 class Broker:
     def __init__(self, settings):
@@ -88,7 +89,7 @@ class Consumer:
             channel.queue_bind(QUEUE, self.broker.settings.broker_exchange, kind)
         channel.queue_declare(FAILED, durable=True)
         channel.queue_bind(FAILED, FAILED, "failed")
-        for i, delay in enumerate((1000, 5000, 15000), 1):
+        for i, delay in enumerate(CONTRACT["retryDelaysMs"], 1):
             queue = f"{QUEUE}.retry.{i}"
             channel.queue_declare(queue, durable=True, arguments={"x-message-ttl": delay,
                 "x-dead-letter-exchange": DELIVERY, "x-dead-letter-routing-key": "work"})
@@ -96,30 +97,53 @@ class Consumer:
         channel.confirm_delivery()
 
     def process(self, channel, method, properties, body):
-        event_id = "unparsed"
+        event_id, event_type = "unparsed", "unparsed"
         try:
             event_id = uid(properties.message_id)
         except Failure:
             pass
+        headers = dict(properties.headers or {})
+        public = method.exchange == self.broker.settings.broker_exchange
+        original_exchange = method.exchange if public else headers.get("x-event-original-exchange", self.broker.settings.broker_exchange)
+        original_key = method.routing_key if public else headers.get("x-event-original-routing-key", properties.type)
         try:
             event = decode(body)
-            event_id = event.event_id
-            if method.exchange != DELIVERY and method.routing_key != event.event_type:
+            event_id, event_type = event.event_id, event.event_type
+            if method.exchange not in (self.broker.settings.broker_exchange, DELIVERY):
+                raise Failure(400, "Exchange incompatible")
+            if (public and method.routing_key != event_type) or (not public and original_key not in (None, event_type)):
                 raise Failure(400, "Clave de enrutamiento incompatible")
+            if properties.message_id is not None and properties.message_id != event_id:
+                raise Failure(400, "messageId no coincide con eventId")
+            if properties.type is not None and properties.type != event_type:
+                raise Failure(400, "Tipo AMQP incompatible")
+            if properties.content_type and properties.content_type.split(";")[0].strip().lower() != "application/json":
+                raise Failure(400, "Contenido AMQP incompatible")
+            if properties.content_encoding and properties.content_encoding.lower().replace("-", "") != "utf8":
+                raise Failure(400, "Codificación AMQP incompatible")
             self.service.consume(event)
         except Exception as error:
-            headers = dict(properties.headers or {})
-            count = headers.get("progress-retry-count", 0)
-            count = min(3, max(0, count)) if type(count) is int else 0
+            count = retry_count(headers, method.exchange, self.broker.settings.broker_exchange)
             permanent = isinstance(error, Failure) and error.status < 500
-            exchange, key = (FAILED, "failed") if permanent or count >= 3 else (DELIVERY, f"retry.{count+1}")
-            headers["progress-retry-count"] = count + 1
-            headers["progress-failure"] = str(error) if isinstance(error, Failure) else type(error).__name__
+            exhausted = count >= CONTRACT["maxRetries"]
+            category = "permanent" if permanent else "exhausted" if exhausted else "retry"
+            exchange, key = (FAILED, "failed") if permanent or exhausted else (DELIVERY, f"retry.{count+1}")
+            at = datetime.now(timezone.utc).isoformat()
+            headers.update({"x-event-consumer": "progress-service", "x-event-id": event_id,
+                "x-event-type": event_type, "x-event-retry-count": count + 1,
+                "x-event-original-exchange": original_exchange,
+                "x-event-original-routing-key": original_key or event_type,
+                "x-event-failure-category": category,
+                "x-event-failure-reason": str(error) if isinstance(error, Failure) else type(error).__name__,
+                "x-event-last-failed-at": at,
+                SPEC["retryHeader"]: count + 1,
+                SPEC["failureHeader"]: str(error) if isinstance(error, Failure) else type(error).__name__})
+            headers.setdefault("x-event-first-failed-at", at)
             channel.basic_publish(exchange, key, body, mandatory=True,
                 properties=pika.BasicProperties(content_type="application/json", content_encoding="UTF-8", delivery_mode=2,
                     message_id=properties.message_id, type=properties.type, headers=headers))
-            LOG.warning("Event %s routed to %s: %s", event_id, key, type(error).__name__)
-        # Commit or confirmed routing to retry/failure has completed before the original ack.
+            LOG.warning("Event %s consumer=progress-service category=%s retries=%s reason=%s",
+                        event_id, category, count + 1, type(error).__name__)
         channel.basic_ack(method.delivery_tag)
 
     def run(self, stop):

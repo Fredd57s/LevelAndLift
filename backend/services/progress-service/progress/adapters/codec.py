@@ -1,15 +1,15 @@
 import json
 from progress.core.model import Event, Failure, instant, uid, fingerprint, integer
 
-KINDS = {"training.scheduled", "training.rescheduled", "training.cancelled", "training.completed",
-         "training.paused", "training.resumed"}
+from .topology import CONTRACT, KINDS
+
 
 def decode(body: bytes) -> Event:
     try:
-        if len(body) > 1048576:
+        if len(body) > CONTRACT["maxBodyBytes"]:
             raise ValueError()
         root = json.loads(body, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-        if root["eventType"] not in KINDS or root["source"] != "training-service" or integer(root["version"], 1, 1) != 1:
+        if root["eventType"] not in KINDS or root["source"] != "training-service" or (type(root["version"]) not in (int, float) or root["version"] != CONTRACT["eventVersion"]):
             raise ValueError()
         data = root["data"]
         if not isinstance(data, dict):

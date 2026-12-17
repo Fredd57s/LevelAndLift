@@ -108,3 +108,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 El verificador necesita Python 3.13, JDK 21/Maven y Docker Desktop Linux. Crea un venv y recursos PostgreSQL/RabbitMQ desechables con etiquetas únicas y credenciales efímeras. Usa tres bases separadas para Progreso, T13 y T14. Ejecuta pruebas de esos módulos/Gateway, compila directamente las reglas Java originales para contrastarlas con Python y levanta T13/T14/Gateway reales. Los extremos de T03 y de sugerencias IA son simuladores de contrato. Construye/arranca la imagen con rol PostgreSQL limitado a DML y usuario Linux sin root; comprueba también el CLI migrate y Compose.
 
 Cubre neutralidad, semanas incompletas, días/zonas, carga cero, reintentos concurrentes, saltos de revisión, rollback con fallo de outbox, replay/fallidos, caída de broker/base, compatibilidad HTTP y la recepción real de incumplimientos en T14. No lee .env ni utiliza Neon. Limpia únicamente sus recursos etiquetados; no ejecuta prune ni compose down. Admite -PythonCommand, -MavenCommand y -SkipImage.
+
+## Integración de eventos #17
+
+La topología/versiones se leen del recurso generado desde [el contrato común y su guía de operación](../../infrastructure/rabbitmq/README.md). La verificación conjunta de reinicio tras commit sin ack, fallidos observables y replay dirigido se ejecuta desde `backend/infrastructure/rabbitmq/scripts/verify.ps1`. Las cabeceras antiguas de reintento se conservan junto con el diagnóstico uniforme de #17.

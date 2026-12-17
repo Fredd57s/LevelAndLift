@@ -27,6 +27,9 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
 | GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
 | PUT /api/notifications/{id}/read | notification-service | Sin cuerpo | 204 |
+| GET /api/notifications/unread-count | notification-service | Sin cuerpo | 200 objeto con unreadCount |
+| GET /api/notifications/preferences | notification-service | Sin cuerpo | 200 preferencias |
+| PUT /api/notifications/preferences | notification-service | Preferencias completas | 200 preferencias |
 
 Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de catálogo, perfil, plantillas y borradores con su consumidor en el PR de cada funcionalidad.
 
@@ -96,3 +99,5 @@ Al cerrar, aceptar el cuerpo legado con userId e isPersonalRecord, pero obtener 
 En los servicios nuevos devolver al menos `{"message":"La sesión está pausada"}`. Conservar 400 para formato o datos inválidos, 401 para sesión inválida, 403 para permisos insuficientes, 404 para recurso ausente o ajeno, 409 para conflicto de estado, 429 para límites, 500 para error interno, 503 para indisponibilidad y 504 para espera agotada en el Gateway. Normalizar errores de validación de FastAPI a este formato.
 
 Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollama, 100 en el Gateway y 110 en Flutter. Para escrituras con respuesta incierta, consultar el estado antes de repetir y conservar la clave de reintento cuando exista.
+
+Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFICATIONS.md) para la integración móvil de T22.

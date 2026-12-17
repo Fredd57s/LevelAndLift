@@ -39,6 +39,18 @@ services:
       start_period: 30s
       retries: 5
 
+  event-topology:
+    profiles: [events]
+    build: ./backend/infrastructure/rabbitmq
+    networks: [internal]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *broker
+    volumes:
+      - event-replay-audit:/app/target
+
   api-gateway:
     build:
       context: ./backend/api-gateway
@@ -159,9 +171,12 @@ services:
     environment:
       <<: *broker
       NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      NOTIFICATION_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
     healthcheck:
       <<: *http
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8086/health"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 
 networks:
   internal:
@@ -170,3 +185,4 @@ networks:
 
 volumes:
   broker-data: {}
+  event-replay-audit: {}

@@ -98,3 +98,7 @@ Repetir la misma copia, antes de abrir tráfico, conserva resultados y no duplic
 El verificador requiere JDK 21 y Docker Desktop Linux. Crea PostgreSQL/RabbitMQ y dos bases separadas de prueba, usa credenciales efímeras, empaqueta T13 y el Gateway, ejecuta las pruebas del servicio y construye/arranca la imagen con un rol PostgreSQL DML y usuario Linux sin root. Comprueba también el perfil migrate. No lee .env ni utiliza bases privadas; limpia solo sus recursos etiquetados. Admite -MavenCommand y -SkipImage.
 
 Las integraciones ejecutan T13, Gateway, PostgreSQL y RabbitMQ reales. La suite aislada de T14 simula los extremos HTTP de T03/T15. La verificación conjunta con T15 real se ejecuta desde `progress-service/scripts/verify.ps1`; los extremos de T03 continúan pendientes de su implementación. Se prueban duplicados concurrentes, HP 0, bonificación/récords, recuperación, revocación, reinicio, caída del broker/BD, publicación y redelivery, aislamiento de inválidos, agotamiento de reintentos, importación/rollback/actualización de esquema y reconciliación.
+
+## Integración de eventos #17
+
+La topología/versiones se leen del recurso generado desde [el contrato común y su guía de operación](../../infrastructure/rabbitmq/README.md). La verificación conjunta de reinicio tras commit sin ack, fallidos observables y replay dirigido se ejecuta desde `backend/infrastructure/rabbitmq/scripts/verify.ps1`. Las cabeceras antiguas de reintento se conservan junto con el diagnóstico uniforme de #17.

@@ -11,10 +11,10 @@ public class EventCodec {
     public EventCodec(ObjectMapper json){this.json=json;}
     @SuppressWarnings("unchecked") public Event decode(byte[] bytes){
         try{
-            if(bytes.length>1048576)throw new IllegalArgumentException();
+            if(bytes.length>EventTopology.MAX_BYTES)throw new IllegalArgumentException();
             var root=json.readValue(bytes,Map.class);String type=text(root,"eventType"),source=text(root,"source");
             String expected=switch(type){case "user.registered"->"auth-service";case "training.completed"->"training-service";case "progress.missed","progress.compliance"->"progress-service";default->throw new IllegalArgumentException();};
-            if(!source.equals(expected)||number(root,"version")!=1)throw new IllegalArgumentException();
+            if(!source.equals(expected)||number(root,"version")!=EventTopology.VERSION)throw new IllegalArgumentException();
             String id=text(root,"eventId");Model.uuid(id);Instant at=Instant.parse(text(root,"occurredAt"));
             Map<String,Object> data=(Map<String,Object>)root.get("data");String user=text(data,"userId");Model.uuid(user);
             Completion completed=null;LocalDate missed=null;long revision=0;Compliance compliance=null;
