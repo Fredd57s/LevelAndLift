@@ -193,6 +193,21 @@ class AthleteScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    LiftPanel(
+                      child: ListTile(
+                        leading: const Icon(Icons.tune),
+                        title: const Text('Mi perfil deportivo'),
+                        subtitle: const Text(
+                          'Objetivo, experiencia y preferencias',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.sportsProfile,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     TextButton.icon(
                       icon: const Icon(Icons.logout),
                       label: const Text('Cerrar sesión'),

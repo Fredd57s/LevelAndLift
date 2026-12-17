@@ -25,6 +25,7 @@ class Conversation:
     created_at: datetime
     updated_at: datetime
     version: int = 1
+    profile_revision: int = 0
 
 
 @dataclass(frozen=True)
@@ -36,3 +37,9 @@ class Suggestion:
     title: str
     recommendation: str
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class ProfileContext:
+    revision: int
+    values: dict

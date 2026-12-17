@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app/app_router.dart';
+import 'features/athlete_profile/presentation/sports_profile_provider.dart';
 import 'core/network/connection_diagnostics.dart';
 import 'features/ai_chat/presentation/ai_chat_provider.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
@@ -19,8 +20,13 @@ void main() {
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => RpgProvider()),
         ChangeNotifierProvider(
+          create: (context) =>
+              SportsProfileProvider(context.read<AuthProvider>()),
+        ),
+        ChangeNotifierProvider(
           create: (context) => AiChatProvider(
             context.read<AuthProvider>(),
+            profiles: context.read<SportsProfileProvider>(),
           ),
         ),
       ],
@@ -37,10 +43,7 @@ class LevelAndLiftApp extends StatelessWidget {
     return MaterialApp(
       title: 'Level & Lift',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.deepPurple,
-        fontFamily: 'Roboto',
-      ),
+      theme: ThemeData(primarySwatch: Colors.deepPurple, fontFamily: 'Roboto'),
       onGenerateRoute: (settings) => AppRouter.generate(context, settings),
     );
   }

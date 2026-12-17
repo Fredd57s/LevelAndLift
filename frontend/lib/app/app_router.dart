@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../features/athlete_profile/presentation/sports_profile_screen.dart';
+
 import '../core/navigation/app_routes.dart';
 import '../features/ai_chat/presentation/ai_chat_screen.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
@@ -14,23 +16,18 @@ import '../features/rpg_engine/presentation/screens/progress_screen.dart';
 class AppRouter {
   AppRouter._();
 
-  static Route<dynamic> generate(
-      BuildContext context,
-      RouteSettings settings,
-      ) {
+  static Route<dynamic> generate(BuildContext context, RouteSettings settings) {
     final name = settings.name ?? AppRoutes.login;
 
     if (name == AppRoutes.createQuest) {
-      final authenticated =
-          context.read<AuthProvider>().currentUser != null;
+      final authenticated = context.read<AuthProvider>().currentUser != null;
 
       return MaterialPageRoute<bool>(
         settings: authenticated
             ? settings
             : const RouteSettings(name: AppRoutes.login),
-        builder: (_) => authenticated
-            ? const CreateQuestScreen()
-            : const LoginScreen(),
+        builder: (_) =>
+            authenticated ? const CreateQuestScreen() : const LoginScreen(),
       );
     }
 
@@ -49,12 +46,11 @@ class AppRouter {
       AppRoutes.quests => const QuestsScreen(),
       AppRoutes.progress => const ProgressScreen(),
       AppRoutes.athlete => const AthleteScreen(),
+      AppRoutes.sportsProfile => const SportsProfileScreen(),
       AppRoutes.aiChat => const AiChatScreen(),
       AppRoutes.createQuest => const CreateQuestScreen(),
       AppRoutes.history => const QuestsScreen(history: true),
-      _ => const Scaffold(
-        body: Center(child: Text('Pantalla no disponible')),
-      ),
+      _ => const Scaffold(body: Center(child: Text('Pantalla no disponible'))),
     };
 
     return MaterialPageRoute<dynamic>(

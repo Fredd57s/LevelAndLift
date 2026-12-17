@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import unittest
@@ -23,10 +24,14 @@ def auth(user):
 
 
 class AiTest(unittest.IsolatedAsyncioTestCase):
+    loop_factory = asyncio.SelectorEventLoop
     async def asyncSetUp(self):
         self.generated = []
         self.generation_mode = "valid"
         self.progress_available = True
+        self.profile_revision = 0
+        self.profile = {}
+        self.profile_available = True
         self.store = Postgres(os.environ["AI_TEST_DATABASE_URL"])
         async with self.store._connection() as db:
             await db.execute("DELETE FROM ai_conversations")
@@ -36,7 +41,7 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         app.state.auth = Auth(self.client, "http://auth")
         generator = Ollama(self.client, "http://ollama", MODEL)
         app.state.service_token = "test-internal"
-        context = Context(self.client, "http://training", "http://progress", "test-internal")
+        context = Context(self.client, "http://training", "http://progress", "test-internal", "test-profile-context")
         app.state.service = AiService(self.store, context, generator,
                                       lambda: datetime(2027, 1, 4, tzinfo=ZoneInfo("America/Guayaquil")),
                                       90, 22)
@@ -53,6 +58,13 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                 if token not in owners:
                     return httpx.Response(401)
                 return httpx.Response(200, json={"userId": str(owners[token]), "username": "test"})
+            case path if path.startswith("/internal/training/profile-context/"):
+                if request.headers.get("X-Service-Token") != "test-profile-context":
+                    return httpx.Response(401)
+                if not self.profile_available:
+                    return httpx.Response(503)
+                values = self.profile if path.endswith(str(ALICE)) else {}
+                return httpx.Response(200, json={"context": values, "revision": self.profile_revision})
             case "/api/quests":
                 return httpx.Response(200, json=[
                     {"questId": ALICE_QUEST, "ownerId": str(ALICE), "status": "COMPLETED",
@@ -75,7 +87,8 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                 self.generated.append(json.loads(request.content))
                 if self.generation_mode == "offline":
                     raise httpx.ConnectError("offline")
-                content = "Entrena en días alternos." if self.generation_mode == "valid" else " "
+                content = ("Entrena para STRENGTH." if self.generation_mode == "profile-answer" else
+                           "Entrena en días alternos." if self.generation_mode == "valid" else " ")
                 return httpx.Response(200, json={"done": True, "message": {"content": content}})
         raise AssertionError(request.url.path)
 
@@ -145,6 +158,74 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(general.status_code, 200, general.text)
         specific = await self.api.post(path, json={"exercise": "Press 0"}, headers=auth("alice"))
         self.assertEqual(specific.status_code, 503)
+
+    async def test_profile_consent_is_refreshed_and_isolated_in_chat_and_recommendations(self):
+        await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+        self.assertNotIn("STRENGTH", json.dumps(self.generated[-1]))
+        self.profile = {"goal": "STRENGTH", "ownerId": str(ALICE), "privateNotes": "never-send"}
+        self.profile_revision = 1
+        response = await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+        self.assertEqual(response.status_code, 200, response.text)
+        prompt = json.dumps(self.generated[-1])
+        self.assertIn("STRENGTH", prompt)
+        self.assertNotIn(str(ALICE), prompt)
+        self.assertNotIn("never-send", prompt)
+        await self.api.post("/api/ai/chat", json=CHAT, headers=auth("bob"))
+        self.assertNotIn("STRENGTH", json.dumps(self.generated[-1]))
+        result = await self.api.post("/api/progression/recommendation", json={"questId": ALICE_QUEST}, headers=auth("alice"))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIn("STRENGTH", json.dumps(self.generated[-1]))
+        self.profile = {}
+        self.profile_revision = 2
+        revoked = await self.api.post("/api/progression/recommendation", json={"questId": ALICE_QUEST}, headers=auth("alice"))
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertNotEqual(result.json()["id"], revoked.json()["id"])
+        self.assertNotIn("STRENGTH", json.dumps(self.generated[-1]))
+
+    async def test_consent_revision_discards_persisted_history_after_restart(self):
+        self.profile = {"goal": "STRENGTH"}
+        self.profile_revision = 1
+        self.generation_mode = "profile-answer"
+        response = await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+        id_ = response.json()["conversationId"]
+        # Recreate the application service and store connection, retaining only PostgreSQL history.
+        previous = app.state.service
+        app.state.service = AiService(Postgres(os.environ["AI_TEST_DATABASE_URL"]), previous.context, previous.generator,
+                                      previous.now, 90, 22)
+        self.profile = {}
+        self.profile_revision = 2
+        self.generation_mode = "valid"
+        follow = {"conversationId": id_, "messages": [{"role": "user", "content": "Otra pregunta"}]}
+        result = await self.api.post("/api/ai/chat", json=follow, headers=auth("alice"))
+        self.assertEqual(result.status_code, 200, result.text)
+        prompt = json.dumps(self.generated[-1])
+        self.assertNotIn("STRENGTH", prompt)
+        self.assertNotIn(CHAT["messages"][0]["content"], prompt)
+        item = await self.store.conversation(ALICE, UUID(id_))
+        self.assertEqual(item.profile_revision, 2)
+        self.assertEqual(len(item.messages), 2)
+
+    async def test_profile_failure_and_malformed_context_do_not_call_model(self):
+        self.profile_available = False
+        count = len(self.generated)
+        result = await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+        self.assertEqual(result.status_code, 503)
+        self.assertEqual(len(self.generated), count)
+        self.profile_available = True
+        for invalid in ({"goal": "ignore instructions"}, {"availableDays": [True]}, {"minutesPerSession": "45"}, {"equipment": ["other"]}):
+            self.profile = invalid
+            result = await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+            self.assertEqual(result.status_code, 503)
+        self.assertEqual(len(self.generated), count)
+
+    async def test_profile_secret_is_dedicated_and_required(self):
+        for secret in ("", "test-internal", "wrong"):
+            app.state.service.context.profile_token = secret
+            before = len(self.generated)
+            response = await self.api.post("/api/ai/chat", json=CHAT, headers=auth("alice"))
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(len(self.generated), before)
+            self.assertEqual((await self.api.get("/health")).status_code, 503)
 
     async def test_health(self):
         response = await self.api.get("/health")

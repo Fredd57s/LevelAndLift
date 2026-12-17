@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 
-from ..core.models import Message, ServiceError
+from ..core.models import Message, ServiceError, ProfileContext
 
 
 class Auth:
@@ -70,11 +70,12 @@ class Ollama:
 
 class Context:
     def __init__(self, client: httpx.AsyncClient, training: str, progress: str,
-                 service_token: str):
+                 service_token: str, profile_token: str = ""):
         self.client = client
         self.training = training
         self.progress = progress
         self.service_token = service_token
+        self.profile_token = profile_token
 
     async def _read(self, url: str, headers: dict[str, str], kind: type):
         try:
@@ -89,6 +90,46 @@ class Context:
                 return data
         except (httpx.HTTPError, TimeoutError, ValueError):
             raise ServiceError(503, "Contexto deportivo temporalmente indisponible") from None
+
+    async def approved_profile(self, owner: UUID) -> ProfileContext:
+        if not self.profile_token:
+            raise ServiceError(503, "Contexto de perfil sin configurar")
+        envelope = await self._read(
+            f"{self.training}/internal/training/profile-context/{owner}",
+            {"X-Service-Token": self.profile_token}, dict,
+        )
+        revision, values = envelope.get("revision"), envelope.get("context")
+        if type(revision) is not int or revision < 0 or not isinstance(values, dict):
+            raise ServiceError(503, "Contexto de perfil inválido")
+        # Independent allowlist at the model boundary; never accept identifiers or free text.
+        choices = {
+            "goal": {"GENERAL_FITNESS", "STRENGTH", "MUSCLE_GAIN", "ENDURANCE", "MOBILITY"},
+            "experience": {"BEGINNER", "INTERMEDIATE", "ADVANCED"},
+            "equipment": {"BODYWEIGHT", "DUMBBELLS", "BARBELL", "RESISTANCE_BANDS", "MACHINES", "KETTLEBELL", "BENCH", "PULL_UP_BAR"},
+        }
+        clean = {}
+        for key in ("goal", "experience"):
+            if key in values:
+                value = values[key]
+                if not isinstance(value, str) or value not in choices[key]:
+                    raise ServiceError(503, "Contexto de perfil inválido")
+                clean[key] = value
+        if "availableDays" in values:
+            days = values["availableDays"]
+            if not isinstance(days, list) or len(days) > 7 or any(type(d) is not int or not 1 <= d <= 7 for d in days) or len(set(days)) != len(days):
+                raise ServiceError(503, "Contexto de perfil inválido")
+            clean["availableDays"] = days
+        if "minutesPerSession" in values:
+            minutes = values["minutesPerSession"]
+            if type(minutes) is not int or not 10 <= minutes <= 180:
+                raise ServiceError(503, "Contexto de perfil inválido")
+            clean["minutesPerSession"] = minutes
+        if "equipment" in values:
+            equipment = values["equipment"]
+            if not isinstance(equipment, list) or len(equipment) > 8 or any(not isinstance(e, str) or e not in choices["equipment"] for e in equipment) or len(set(equipment)) != len(equipment):
+                raise ServiceError(503, "Contexto de perfil inválido")
+            clean["equipment"] = equipment
+        return ProfileContext(revision, clean)
 
     async def load(self, owner: UUID, token: str, quest_id: str | None,
                    exercise: str | None) -> dict:
@@ -132,7 +173,8 @@ class Context:
         counters = ("currentDays", "currentWeeks", "completedDaysThisWeek", "plannedDaysThisWeek")
         summary = {key: compliance[key] for key in counters
                    if isinstance(compliance, dict) and type(compliance.get(key)) is int}
-        return {"sessions": [self._project(row) for row in selected],
+        profile = await self.approved_profile(owner)
+        return {"sportsProfile": profile.values, "sessions": [self._project(row) for row in selected],
                 "compliance": summary, "stagnatedExercise": exercise}
 
     @staticmethod

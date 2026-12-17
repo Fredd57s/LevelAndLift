@@ -1,11 +1,15 @@
 import 'package:flutter/foundation.dart';
 
+import '../../athlete_profile/presentation/sports_profile_provider.dart';
+
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../data/ai_chat_repository.dart';
 import '../domain/ai_chat_message.dart';
 
 class AiChatProvider extends ChangeNotifier {
   final AuthProvider _auth;
+  final SportsProfileProvider? profiles;
+  int _contextEpoch = 0;
   final AiChatRepository _repository;
 
   final List<AiChatMessage> _messages = [];
@@ -18,10 +22,12 @@ class AiChatProvider extends ChangeNotifier {
   bool _disposed = false;
   int _generation = 0;
 
-  AiChatProvider(this._auth, {AiChatRepository? repository})
+  AiChatProvider(this._auth, {AiChatRepository? repository, this.profiles})
     : _repository = repository ?? AiChatRepository() {
     _userId = _auth.currentUser?.id;
     _auth.addListener(_onAuthChanged);
+    _contextEpoch = profiles?.contextEpoch ?? 0;
+    profiles?.addListener(_onProfileChanged);
   }
 
   List<AiChatMessage> get messages => List.unmodifiable(_messages);
@@ -32,6 +38,17 @@ class AiChatProvider extends ChangeNotifier {
     if (nextUserId == _userId) return;
 
     _userId = nextUserId;
+    _conversationId = null;
+    _generation++;
+    _messages.clear();
+    error = null;
+    isLoading = false;
+    notifyListeners();
+  }
+
+  void _onProfileChanged() {
+    if (_contextEpoch == profiles?.contextEpoch) return;
+    _contextEpoch = profiles?.contextEpoch ?? 0;
     _conversationId = null;
     _generation++;
     _messages.clear();
@@ -138,6 +155,7 @@ class AiChatProvider extends ChangeNotifier {
     _disposed = true;
     _generation++;
     _auth.removeListener(_onAuthChanged);
+    profiles?.removeListener(_onProfileChanged);
     super.dispose();
   }
 }

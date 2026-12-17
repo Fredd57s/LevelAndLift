@@ -9,13 +9,8 @@ class AppRoutes {
   static const aiChat = '/ai-chat';
 
   static const createQuest = '/quests/create';
+  static const sportsProfile = '/athlete/profile';
   static const history = '/athlete/history';
 
-  static const tabs = [
-    home,
-    quests,
-    progress,
-    athlete,
-    aiChat,
-  ];
+  static const tabs = [home, quests, progress, athlete, aiChat];
 }
