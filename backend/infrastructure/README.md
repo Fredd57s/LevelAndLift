@@ -64,3 +64,7 @@ En .env, Java usa por ejemplo `TRAINING_DB_URL=jdbc:postgresql://HOST/level_trai
 Cada perfil requiere el Dockerfile de su servicio en backend/services, curl y GET /health en el puerto de la [arquitectura](../../docs/contracts/ARCHITECTURE.md). La salud debe devolver 503 si faltan credenciales o conexión a su base. Validar el conjunto con `docker compose --profile services config --quiet`. Cuando esté disponible cada imagen, usar por ejemplo `docker compose --profile training up -d --build --wait`. Los perfiles individuales son auth, training, gamification, progress, ai y notification.
 
 Activar ROUTING_MODE=services y ejecutar `docker compose --profile services up -d --build --wait` solo después de verificar las seis imágenes, sesiones, datos y consumidores. Para detener todos los perfiles usar `docker compose --profile services down`.
+
+## Consumidores y operación de eventos (#17)
+
+Ver [rabbitmq/README.md](rabbitmq/README.md) para la topología común, bootstrap no destructivo, inspección de fallidos y replay auditado por consumidor. El perfil opcional `events` utiliza la red privada y un volumen para auditoría.

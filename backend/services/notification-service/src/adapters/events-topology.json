@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "eventVersion": 1,
+  "exchange": "levelandlift.events",
+  "vhost": "levelandlift",
+  "maxBodyBytes": 1048576,
+  "maxRetries": 3,
+  "retryDelaysMs": [
+    1000,
+    5000,
+    15000
+  ],
+  "consumers": {
+    "gamification-service": {
+      "retryHeader": "game-retry-count",
+      "failureHeader": "game-failure",
+      "bindings": [
+        "user.registered",
+        "training.completed",
+        "progress.missed",
+        "progress.compliance"
+      ],
+      "queue": "gamification-service.events",
+      "deliveryExchange": "gamification-service.delivery",
+      "failedExchange": "gamification-service.failed",
+      "failedQueue": "gamification-service.failed"
+    },
+    "progress-service": {
+      "retryHeader": "progress-retry-count",
+      "failureHeader": "progress-failure",
+      "bindings": [
+        "training.scheduled",
+        "training.rescheduled",
+        "training.cancelled",
+        "training.paused",
+        "training.resumed",
+        "training.completed"
+      ],
+      "queue": "progress-service.events",
+      "deliveryExchange": "progress-service.delivery",
+      "failedExchange": "progress-service.failed",
+      "failedQueue": "progress-service.failed"
+    },
+    "notification-service": {
+      "retryHeader": "notification-retry-count",
+      "failureHeader": "notification-failure",
+      "bindings": [
+        "training.scheduled",
+        "training.rescheduled",
+        "training.cancelled",
+        "training.paused",
+        "training.resumed",
+        "training.completed",
+        "player.level-up",
+        "player.record",
+        "progress.stagnated"
+      ],
+      "queue": "notification-service.events",
+      "deliveryExchange": "notification-service.delivery",
+      "failedExchange": "notification-service.failed",
+      "failedQueue": "notification-service.failed"
+    }
+  }
+}
