@@ -1,6 +1,8 @@
 param(
     [string]$DeviceId,
     [switch]$PrepareOnly,
+    [ValidateRange(1, 65535)]
+    [int]$BackendPort = 8080,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$FlutterArguments
 )
@@ -28,15 +30,15 @@ if (-not $DeviceId) {
 if ($DeviceId -notin $connectedDevices) { throw 'El dispositivo indicado no esta conectado o no esta autorizado.' }
 $probe = [System.Net.Sockets.TcpClient]::new()
 try {
-    $connection = $probe.ConnectAsync('127.0.0.1', 8080)
-    if (-not $connection.Wait(3000)) { throw 'El backend no responde en 8080. Inicia Spring Boot y vuelve a ejecutar este comando.' }
+    $connection = $probe.ConnectAsync('127.0.0.1', $BackendPort)
+    if (-not $connection.Wait(3000)) { throw 'Tiempo de conexión agotado.' }
     $null = $connection.GetAwaiter().GetResult()
 } catch {
-    throw 'El backend no responde en 8080. Inicia Spring Boot y vuelve a ejecutar este comando.'
+    throw "El Gateway o backend local no responde en $BackendPort."
 } finally { $probe.Dispose() }
-& $adbPath -s $DeviceId reverse tcp:8080 tcp:8080
+& $adbPath -s $DeviceId reverse tcp:8080 "tcp:$BackendPort"
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar la conexion USB.' }
-Write-Host 'Conexion USB preparada: telefono -> backend en 8080.'
+Write-Host "Conexión USB preparada del puerto 8080 del teléfono al puerto $BackendPort de la PC."
 if ($PrepareOnly) { return }
 $flutterCommand = Get-Command flutter -ErrorAction Stop
 # Prefer a complete local JDK when available. Keep changes scoped to this process;

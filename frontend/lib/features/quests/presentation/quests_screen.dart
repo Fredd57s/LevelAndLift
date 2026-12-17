@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/widgets/custom_nav_bar.dart';
+import '../../../core/widgets/lift_theme.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/network/training_api.dart';
 import '../../rpg_engine/presentation/providers/rpg_provider.dart';
@@ -198,6 +199,8 @@ class _QuestsScreenState extends State<QuestsScreen> {
     'PAUSED' => 'Pausada',
     'CANCELLED' => 'Cancelada',
     'IN_PROGRESS' => 'En progreso',
+    'FAILED' => 'Incumplida',
+    'PARTIAL' => 'Parcial',
     _ => 'Pendiente',
   };
   @override
@@ -222,224 +225,284 @@ class _QuestsScreenState extends State<QuestsScreen> {
               (a, b) =>
                   '${a['scheduledDate']}'.compareTo('${b['scheduledDate']}'),
             );
-      return Scaffold(
-        bottomNavigationBar: CustomNavBar(
-          currentIndex: widget.history ? 3 : 1,
-          isTopLevel: !widget.history,
-        ),
-        appBar: AppBar(
-          title: Text(widget.history ? 'Historial' : 'Misiones'),
-          actions: [
-            if (!widget.history)
+      return Theme(
+        data: LiftTheme.data,
+        child: Scaffold(
+          bottomNavigationBar: CustomNavBar(
+            currentIndex: widget.history ? 3 : 1,
+            isTopLevel: !widget.history,
+          ),
+          appBar: AppBar(
+            title: Text(widget.history ? 'Historial' : 'Misiones'),
+            actions: [
+              if (!widget.history)
+                IconButton(
+                  tooltip: 'Repetir semana',
+                  onPressed: _copying ? null : _copyWeek,
+                  icon: const Icon(Icons.event_repeat),
+                ),
               IconButton(
-                tooltip: 'Repetir semana',
-                onPressed: _copying ? null : _copyWeek,
-                icon: const Icon(Icons.event_repeat),
+                tooltip: 'Actualizar',
+                onPressed: _state.loading ? null : _state.load,
+                icon: const Icon(Icons.refresh),
               ),
-            IconButton(
-              tooltip: 'Actualizar',
-              onPressed: _state.loading ? null : _state.load,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
-        floatingActionButton: widget.history
-            ? null
-            : FloatingActionButton.extended(
-                onPressed: () async {
-                  final created = await Navigator.pushNamed<bool>(
-                    context,
-                    AppRoutes.createQuest,
-                  );
-                  if (created == true) await _state.load();
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('Crear planificación'),
-              ),
-        body: _state.loading && _state.quests.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : RefreshIndicator(
-                onRefresh: _state.load,
-                child: ListView(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    if (_state.loading || _copying)
-                      const LinearProgressIndicator(),
-                    SwitchListTile(
-                      title: const Text('Mostrar todas las fechas'),
-                      value: _allDates,
-                      onChanged: (v) => setState(() => _allDates = v),
-                    ),
-                    if (!_allDates)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: () => setState(
-                              () => _week = _week.subtract(
-                                const Duration(days: 7),
-                              ),
-                            ),
-                            icon: const Icon(Icons.chevron_left),
+            ],
+          ),
+          floatingActionButton: widget.history
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: () async {
+                    final created = await Navigator.pushNamed<bool>(
+                      context,
+                      AppRoutes.createQuest,
+                    );
+                    if (created == true) await _state.load();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('Crear planificación'),
+                ),
+          body: _state.loading && _state.quests.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: _state.load,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (_state.loading || _copying)
+                        const LinearProgressIndicator(),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: false,
+                            label: Text('Por semana'),
+                            icon: Icon(Icons.date_range_outlined),
                           ),
-                          Flexible(
-                            child: Text(
-                              '${_date(_week)} — ${_date(_week.add(const Duration(days: 6)))}',
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => setState(
-                              () => _week = _week.add(const Duration(days: 7)),
-                            ),
-                            icon: const Icon(Icons.chevron_right),
+                          ButtonSegment(
+                            value: true,
+                            label: Text('Todas las fechas'),
                           ),
                         ],
+                        selected: {_allDates},
+                        onSelectionChanged: (selection) =>
+                            setState(() => _allDates = selection.single),
                       ),
-                    if (_state.error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          _state.error!,
-                          style: const TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    if (quests.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text('No hay sesiones para esta selección.'),
-                      ),
-                    for (final q in quests)
-                      Builder(
-                        builder: (context) {
-                          final done = q['status'] == 'COMPLETED';
-                          final excused =
-                              q['status'] == 'PAUSED' ||
-                              q['status'] == 'CANCELLED';
-                          final editable =
-                              !done &&
-                              !excused &&
-                              '${q['scheduledDate']}'.compareTo(
-                                    _date(DateTime.now()),
-                                  ) >=
-                                  0;
-                          return Card(
-                            child: ExpansionTile(
-                              key: PageStorageKey(q['questId']),
-                              title: Text('${q['title']}'),
-                              subtitle: Text(
-                                '${q['scheduledDate'] ?? ''} · ${_status(q['status'])}',
+                      const SizedBox(height: 14),
+                      if (!_allDates)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              onPressed: () => setState(
+                                () => _week = _week.subtract(
+                                  const Duration(days: 7),
+                                ),
                               ),
-                              children: [
-                                if (q['originalScheduledDate'] != null &&
-                                    q['originalScheduledDate'] !=
-                                        q['scheduledDate'])
-                                  Text(
-                                    'Reprogramada desde ${q['originalScheduledDate']}',
-                                  ),
-                                for (final raw in q['exercises'] as List)
-                                  Builder(
-                                    builder: (context) {
-                                      final e = raw as Map<String, dynamic>;
-                                      final completed =
-                                          (e['completedSets'] as num) >=
-                                          (e['targetSets'] as num);
-                                      return ListTile(
-                                        title: Text('${e['name']}'),
-                                        subtitle: Text(
-                                          'Objetivo: ${e['targetSets']} × ${e['targetReps']} · ${e['targetWeightKg']} kg\nRealizado: ${e['completedSets']} × ${e['completedReps']} · ${e['completedWeightKg']} kg',
-                                        ),
-                                        leading: Icon(
-                                          completed
-                                              ? Icons.check_circle
-                                              : Icons.fitness_center,
-                                        ),
-                                        trailing:
-                                            _state.saving.contains(e['id'])
-                                            ? const SizedBox(
-                                                width: 20,
-                                                height: 20,
-                                                child:
-                                                    CircularProgressIndicator(),
-                                              )
-                                            : const Icon(Icons.edit),
-                                        onTap:
-                                            done ||
-                                                excused ||
-                                                _state.saving.contains(e['id'])
-                                            ? null
-                                            : () => _record(q, e),
-                                      );
-                                    },
-                                  ),
-                                if (!done && !excused)
-                                  Padding(
-                                    padding: const EdgeInsets.all(8),
-                                    child: FilledButton(
-                                      onPressed:
-                                          _state.saving.contains(
-                                                q['questId'],
-                                              ) ||
-                                              _state.saving.isNotEmpty
-                                          ? null
-                                          : () async {
-                                              try {
-                                                await _state.complete(q);
-                                                _message('Misión completada');
-                                                if (mounted) {
-                                                  await _refreshPlayer();
-                                                }
-                                              } catch (e) {
-                                                _message('$e');
-                                              }
-                                            },
-                                      child: Text(
-                                        _state.saving.contains(q['questId'])
-                                            ? 'Completando…'
-                                            : 'Completar misión (mínimo 80 %)',
-                                      ),
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            Flexible(
+                              child: Text(
+                                '${LiftTheme.date(_week)} – ${LiftTheme.date(_week.add(const Duration(days: 6)))}',
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => setState(
+                                () =>
+                                    _week = _week.add(const Duration(days: 7)),
+                              ),
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                          ],
+                        ),
+                      if (_state.error != null)
+                        LiftNotice(
+                          icon: Icons.cloud_off_outlined,
+                          message: _state.error!,
+                          onRetry: _state.load,
+                        )
+                      else if (quests.isEmpty)
+                        const LiftNotice(
+                          icon: Icons.event_note_outlined,
+                          message: 'No hay sesiones para estas fechas.',
+                        ),
+                      for (final q in quests)
+                        Builder(
+                          builder: (context) {
+                            final done = q['status'] == 'COMPLETED';
+                            final excused =
+                                q['status'] == 'PAUSED' ||
+                                q['status'] == 'CANCELLED';
+                            final editable =
+                                !done &&
+                                !excused &&
+                                '${q['scheduledDate']}'.compareTo(
+                                      _date(DateTime.now()),
+                                    ) >=
+                                    0;
+                            final exercises = (q['exercises'] as List? ?? [])
+                                .whereType<Map<String, dynamic>>();
+                            final registered = exercises
+                                .where(
+                                  (e) => (e['completedSets'] as num? ?? 0) > 0,
+                                )
+                                .length;
+                            final tone = done
+                                ? LiftTheme.accent
+                                : excused
+                                ? LiftTheme.muted
+                                : LiftTheme.amber;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: LiftPanel(
+                                padding: EdgeInsets.zero,
+                                child: ExpansionTile(
+                                  key: PageStorageKey(q['questId']),
+                                  title: Text(
+                                    '${q['title']}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                Wrap(
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    if (editable)
-                                      TextButton.icon(
-                                        onPressed: () => _edit(q),
-                                        icon: const Icon(Icons.edit_calendar),
-                                        label: const Text(
-                                          'Editar / reprogramar',
+                                  subtitle: Wrap(
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        LiftTheme.dateLabel(q['scheduledDate']),
+                                      ),
+                                      Text(
+                                        _status(q['status']),
+                                        style: TextStyle(
+                                          color: tone,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                    if (editable)
-                                      TextButton.icon(
-                                        onPressed: () => _cancel(q),
-                                        icon: const Icon(Icons.event_busy),
-                                        label: const Text('Cancelar'),
+                                      if (exercises.isNotEmpty)
+                                        Text(
+                                          '$registered/${exercises.length} registrados',
+                                        ),
+                                    ],
+                                  ),
+                                  children: [
+                                    if (q['originalScheduledDate'] != null &&
+                                        q['originalScheduledDate'] !=
+                                            q['scheduledDate'])
+                                      Text(
+                                        'Reprogramada desde ${LiftTheme.dateLabel(q['originalScheduledDate'])}',
                                       ),
-                                    TextButton.icon(
-                                      onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => ProgressScreen(
-                                            initialQuestId:
-                                                q['questId'] as String,
+                                    for (final e in exercises)
+                                      Builder(
+                                        builder: (context) {
+                                          final completed =
+                                              (e['completedSets'] as num) >=
+                                              (e['targetSets'] as num);
+                                          return ListTile(
+                                            title: Text('${e['name']}'),
+                                            subtitle: Text(
+                                              'Objetivo: ${e['targetSets']} × ${e['targetReps']} · ${e['targetWeightKg']} kg\nRealizado: ${e['completedSets']} × ${e['completedReps']} · ${e['completedWeightKg']} kg',
+                                            ),
+                                            leading: Icon(
+                                              completed
+                                                  ? Icons.check_circle
+                                                  : Icons.fitness_center,
+                                            ),
+                                            trailing:
+                                                _state.saving.contains(e['id'])
+                                                ? const SizedBox(
+                                                    width: 20,
+                                                    height: 20,
+                                                    child:
+                                                        CircularProgressIndicator(),
+                                                  )
+                                                : const Icon(Icons.edit),
+                                            onTap:
+                                                done ||
+                                                    excused ||
+                                                    _state.saving.contains(
+                                                      e['id'],
+                                                    )
+                                                ? null
+                                                : () => _record(q, e),
+                                          );
+                                        },
+                                      ),
+                                    if (!done && !excused)
+                                      Padding(
+                                        padding: const EdgeInsets.all(8),
+                                        child: FilledButton(
+                                          onPressed:
+                                              _state.saving.contains(
+                                                    q['questId'],
+                                                  ) ||
+                                                  _state.saving.isNotEmpty
+                                              ? null
+                                              : () async {
+                                                  try {
+                                                    await _state.complete(q);
+                                                    _message(
+                                                      'Misión completada',
+                                                    );
+                                                    if (mounted) {
+                                                      await _refreshPlayer();
+                                                    }
+                                                  } catch (e) {
+                                                    _message('$e');
+                                                  }
+                                                },
+                                          child: Text(
+                                            _state.saving.contains(q['questId'])
+                                                ? 'Completando…'
+                                                : 'Completar misión (mínimo 80 %)',
                                           ),
                                         ),
                                       ),
-                                      icon: const Icon(Icons.lightbulb_outline),
-                                      label: const Text('Sugerencia IA'),
+                                    Wrap(
+                                      alignment: WrapAlignment.center,
+                                      children: [
+                                        if (editable)
+                                          TextButton.icon(
+                                            onPressed: () => _edit(q),
+                                            icon: const Icon(
+                                              Icons.edit_calendar,
+                                            ),
+                                            label: const Text(
+                                              'Editar / reprogramar',
+                                            ),
+                                          ),
+                                        if (editable)
+                                          TextButton.icon(
+                                            onPressed: () => _cancel(q),
+                                            icon: const Icon(Icons.event_busy),
+                                            label: const Text('Cancelar'),
+                                          ),
+                                        TextButton.icon(
+                                          onPressed: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => ProgressScreen(
+                                                initialQuestId:
+                                                    q['questId'] as String,
+                                              ),
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.lightbulb_outline,
+                                          ),
+                                          label: const Text('Sugerencia IA'),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                  ],
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       );
     },
   );

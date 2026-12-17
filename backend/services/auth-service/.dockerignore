@@ -1,0 +1,7 @@
+*
+!pom.xml
+!src/
+!src/main/
+!src/main/**
+!target/
+!target/auth-service.jar

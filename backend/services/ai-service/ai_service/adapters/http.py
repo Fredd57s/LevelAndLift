@@ -69,16 +69,18 @@ class Ollama:
 
 
 class Context:
-    def __init__(self, client: httpx.AsyncClient, training: str, progress: str):
+    def __init__(self, client: httpx.AsyncClient, training: str, progress: str,
+                 service_token: str):
         self.client = client
         self.training = training
         self.progress = progress
+        self.service_token = service_token
 
-    async def _read(self, url: str, token: str, kind: type):
+    async def _read(self, url: str, headers: dict[str, str], kind: type):
         try:
             async with asyncio.timeout(2.5):
-                response = await self.client.get(url, headers={"Authorization": token})
-                if response.status_code == 401:
+                response = await self.client.get(url, headers=headers)
+                if response.status_code == 401 and "Authorization" in headers:
                     raise ServiceError(401, "Sesión requerida o expirada")
                 response.raise_for_status()
                 data = response.json()
@@ -90,7 +92,7 @@ class Context:
 
     async def load(self, owner: UUID, token: str, quest_id: str | None,
                    exercise: str | None) -> dict:
-        rows = await self._read(f"{self.training}/api/quests", token, list)
+        rows = await self._read(f"{self.training}/api/quests", {"Authorization": token}, list)
         owned = [row for row in rows if isinstance(row, dict) and row.get("ownerId") == str(owner)]
         saved = [row for row in owned if row.get("questId") == quest_id] if quest_id else []
         if quest_id and not saved:
@@ -112,7 +114,12 @@ class Context:
             raise ServiceError(400, "Crea una rutina para obtener una sugerencia contextual")
 
         try:
-            metrics = await self._read(f"{self.progress}/internal/progress/metrics", token, dict)
+            if not self.service_token:
+                raise ServiceError(503, "Contexto de Progreso sin configurar")
+            metrics = await self._read(f"{self.progress}/internal/progress/metrics/{owner}",
+                                       {"X-Service-Token": self.service_token}, dict)
+            if metrics.get("userId") != str(owner):
+                raise ServiceError(503, "Progreso devolvió un usuario distinto")
         except ServiceError as error:
             if exercise or error.status == 401:
                 raise

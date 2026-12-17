@@ -26,7 +26,8 @@ public record Outbox(JdbcTemplate db, ObjectMapper json, Clock clock) implements
             data.put("completionRate",q.calculateCompletionRate());
             data.put("isPersonalRecord",record);
             data.put("exercises",q.getExercises().stream().map(e -> Map.of("name",e.getName(),
-                "sets",e.getCompletedSets(),"reps",e.getCompletedReps(),"weightKg",e.getCompletedWeightKg())).toList());
+                "sets",e.getCompletedSets(),"reps",e.getCompletedReps(),"weightKg",e.getCompletedWeightKg(),
+                "targetSets",e.getTargetSets())).toList());
         }
         append(type,data);
     }

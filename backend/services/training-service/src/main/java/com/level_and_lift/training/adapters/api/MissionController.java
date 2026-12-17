@@ -30,9 +30,8 @@ public record MissionController(Missions missions) {
     }
 
     @PostMapping("/complete")
-    Object complete(@RequestAttribute("userId") String owner,@RequestHeader("Authorization") String token,
-                    @RequestBody Close body) {
-        missions.complete(owner,body.questId(),token);
+    Object complete(@RequestAttribute("userId") String owner,@RequestBody Close body) {
+        missions.complete(owner,body.questId());
         return Map.of("message","Misión completada. Recompensa pendiente.");
     }
 }

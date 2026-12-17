@@ -47,13 +47,13 @@ public class TrainingTransactions implements TrainingPlanningUseCase,Missions {
         missions.record(owner,id,exercise,sets,reps,weight);
     }
 
-    public void complete(String owner,String id,String token) {
+    public void complete(String owner,String id) {
         quests.lock(owner);
         var quest=missions.eligible(owner,id);
-        rewards.reserve(token,id);
+        rewards.reserve(owner,id);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             public void afterCompletion(int status) {
-                if(status==STATUS_ROLLED_BACK) rewards.release(token,id);
+                if(status==STATUS_ROLLED_BACK) rewards.release(owner,id);
             }
         });
         missions.complete(quest);
