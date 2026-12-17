@@ -97,6 +97,13 @@
 	<build>
         <plugins>
             <plugin>
+                <groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.1</version>
+                <executions>
+                    <execution><id>athlete-profile-source</id><phase>generate-sources</phase><goals><goal>add-source</goal></goals><configuration><sources><source>${project.basedir}/features/athlete-profile/src/main/java</source></sources></configuration></execution>
+                    <execution><id>athlete-profile-resources</id><phase>generate-resources</phase><goals><goal>add-resource</goal></goals><configuration><resources><resource><directory>${project.basedir}/features/athlete-profile/src/main/resources</directory></resource></resources></configuration></execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId>
                 <configuration><excludes><exclude>firebase-service-account.json</exclude><exclude>application.properties</exclude></excludes></configuration>
             </plugin>

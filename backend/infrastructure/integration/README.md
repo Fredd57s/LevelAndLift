@@ -42,3 +42,15 @@ docker compose @localCompose build training-service event-topology
 El publicador usa el mismo broker y conserva las filas de la outbox. Las variables antiguas TRAINING_RELAY_DATABASE_URL y TRAINING_RELAY_PASSWORD ya no se usan.
 
 Si la imagen de event-topology falla por el certificado de npm, aplicar el [procedimiento con la CA de confianza](../rabbitmq/README.md#docker-y-coordinación-t02t05) y usar el nombre de imagen `levelandlift-integracion-event-topology`.
+
+## Verificación aislada de T18
+
+`verify_profile.py` verifica el contrato completo con los servicios reales Gateway, Autenticación, Entrenamientos e IA y un modelo HTTP simulado. Crea su propio PostgreSQL y tres bases nuevas, usa un secreto de perfil dedicado de prueba y no lee `.env.integration` ni toca sus volúmenes. Comprueba dos cuentas, edición del perfil, consentimiento selectivo, chat, recomendaciones, reinicio de IA, revocación del contexto y logout. Cierra los procesos y elimina su contenedor al terminar.
+
+Requiere Java 21, Docker Desktop, los jars compilados de Auth/Training/Gateway y las dependencias de `backend/services/ai-service/requirements.txt` instaladas en el Python que lo ejecute. Desde la raíz:
+
+```text
+python backend/infrastructure/integration/verify_profile.py
+```
+
+Para actualizar el entorno local existente, aplicar con la cuenta de migración el esquema del perfil de T03 y `V2__conversation_profile_revision.sql` de IA; configurar `TRAINING_PROFILE_CONTEXT_TOKEN` dedicado en el archivo privado del entorno y reconstruir las imágenes de Entrenamientos e IA. No utiliza ni altera el token de las reservas HP.

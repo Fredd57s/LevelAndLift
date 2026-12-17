@@ -22,6 +22,7 @@ public class ApiConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {
             public boolean preHandle(HttpServletRequest req,HttpServletResponse res,Object handler) {
+                if (Collections.list(req.getHeaders("Authorization")).size() != 1) throw new InternalClient.SessionRequired();
                 req.setAttribute("userId",client.validate(req.getHeader("Authorization")));
                 return true;
             }

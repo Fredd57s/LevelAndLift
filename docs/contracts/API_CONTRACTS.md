@@ -11,6 +11,8 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/auth/register | auth-service | username, password | 201 sesión |
 | POST /api/auth/login | auth-service | username, password | 200 sesión |
 | POST /api/auth/logout | auth-service | Bearer | 204 |
+| GET /api/athlete/profile | training-service | Dueño desde Bearer | 200 perfil y versión |
+| PUT /api/athlete/profile | training-service | Campos opcionales, sharedFields y version | 200 perfil; 409 versión obsoleta |
 | GET /api/quests | training-service | Sin cuerpo | 200 lista de sesiones |
 | POST /api/quests | training-service | title, exercises, scheduledDate | 201 sesión |
 | PUT /api/quests/{questId}/exercises/{exerciseId} | training-service | sets, reps, weightKg | 204 |
@@ -101,3 +103,5 @@ En los servicios nuevos devolver al menos `{"message":"La sesión está pausada"
 Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollama, 100 en el Gateway y 110 en Flutter. Para escrituras con respuesta incierta, consultar el estado antes de repetir y conservar la clave de reintento cuando exista.
 
 Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFICATIONS.md) para la integración móvil de T22.
+
+El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](ATHLETE_PROFILE.md). IA consulta el contexto autorizado en cada solicitud y renueva el historial usado por el modelo cuando cambia la revisión del perfil.
