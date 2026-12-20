@@ -209,4 +209,23 @@ class ServiceIntegrationIT {
         int port=URI.create(direct).getPort();app.close();startGame(port);assertEquals(before,game.achievements(user));
         assertEquals(200,call(edge,"GET","/api/player/achievements",token(a),null,false).statusCode());assertEquals(204,call(edge,"POST","/api/auth/logout",token(a),null,false).statusCode());assertEquals(401,call(edge,"GET","/api/player/achievements",token(a),null,false).statusCode());
     }
+    @Test @Order(19) void pendingRewardSummaryIsOwnedReadOnlyAndTracksSettlement()throws Exception{
+        var a=register();var b=register();String user=id(a),quest=UUID.randomUUID().toString();
+        assertEquals(401,call(edge,"GET","/api/player/rewards",null,null,false).statusCode());
+        reserve(user,quest);
+        int before=scalar("SELECT COUNT(*) FROM game_outbox WHERE data_json::jsonb->>'userId'=?",user);
+        var pending=call(edge,"GET","/api/player/rewards?userId="+id(b),token(a),null,false);
+        assertEquals(200,pending.statusCode());assertEquals(1,((Number)map(pending).get("pendingCount")).intValue());
+        assertTrue(pending.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        assertEquals(before,scalar("SELECT COUNT(*) FROM game_outbox WHERE data_json::jsonb->>'userId'=?",user));
+        assertEquals(0,((Number)map(call(edge,"GET","/api/player/rewards?userId="+user,token(b),null,false)).get("pendingCount")).intValue());
+        var event=completed(user,quest,100,10);consume(event);consume(event);
+        assertEquals(0,((Number)map(call(edge,"GET","/api/player/rewards",token(a),null,false)).get("pendingCount")).intValue());
+        assertEquals(100,game.stats(user).xp());
+        String released=UUID.randomUUID().toString();reserve(user,released);game.release(user,released);
+        assertEquals(0,game.rewards(user).pendingCount());
+        assertEquals(204,call(edge,"POST","/api/auth/logout",token(a),null,false).statusCode());
+        assertEquals(401,call(direct,"GET","/api/player/rewards",token(a),null,false).statusCode());
+    }
+
 }

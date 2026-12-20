@@ -30,6 +30,7 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/planning/resume | training-service | Sin cuerpo | 200 objeto con message |
 | GET /api/player/stats | gamification-service | Aceptar userId legado, resolver por sesión | 200 jugador |
 | GET /api/player/achievements | gamification-service | Dueño desde Bearer | 200 catálogo, fechas y estadísticas de logros |
+| GET /api/player/rewards | gamification-service | Dueño desde Bearer; sin cuerpo | 200 objeto con pendingCount; Cache-Control: no-store |
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
 | GET /api/progression/analytics | progress-service | start, end, groupBy, ejercicio opcional y paginación | 200 métricas, gráfico, historial y comparación por dueño |
@@ -133,3 +134,5 @@ El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](
 Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACHIEVEMENTS.md](ACHIEVEMENTS.md).
 
 Las consultas por periodo y ejercicio de T20 se detallan en [ADVANCED_STATISTICS.md](ADVANCED_STATISTICS.md). La ausencia de registros usa null/hasRecords=false; no se mezcla volumen con carga y repeticiones sin carga.
+
+El panel de Inicio/Progreso, sus fuentes, reintentos y la semántica de recompensas pendientes se describen en [SPORTS_DASHBOARD.md](SPORTS_DASHBOARD.md).

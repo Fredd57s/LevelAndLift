@@ -10,6 +10,7 @@ public class GameService implements Gamification {
     private Player player(String id,boolean lock){Model.uuid(id);return store.player(id,lock).orElseThrow(()->GameFailure.unavailable("Tu jugador se está inicializando; vuelve a consultar"));}
     public Achievements.Summary achievements(String user){return achievements.summary(player(user,false));}
     public Player stats(String user){return player(user,false);}
+    public RewardSummary rewards(String user){player(user,false);return new RewardSummary(store.pendingRewards(user));}
     public Player recover(String user){return tx.required(()->{var next=player(user,true).recover(LocalDate.now(clock.withZone(Model.ZONE)));store.save(next);return next;});}
     public Reservation reserve(String user,String quest){
         Model.uuid(quest);

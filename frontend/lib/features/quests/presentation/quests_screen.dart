@@ -6,6 +6,7 @@ import '../../../core/widgets/lift_theme.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/network/training_api.dart';
 import '../../rpg_engine/presentation/providers/rpg_provider.dart';
+import '../../rpg_engine/presentation/providers/sports_dashboard_provider.dart';
 import '../../rpg_engine/presentation/screens/progress_screen.dart';
 import '../data/training_repository.dart';
 import 'quest_provider.dart';
@@ -47,6 +48,10 @@ class _QuestsScreenState extends State<QuestsScreen> {
   }
 
   Future<void> _refreshPlayer() async {
+    await context.read<SportsDashboardProvider?>()?.refresh(
+      afterMutation: true,
+    );
+    if (!mounted) return;
     final rpg = context.read<RpgProvider>();
     if (rpg.player.id.isNotEmpty) await rpg.loadPlayer(rpg.player.id);
   }

@@ -6,14 +6,15 @@ import '../../../../core/widgets/custom_nav_bar.dart';
 import '../../../../core/widgets/lift_theme.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/home_dashboard_repository.dart';
-import '../../domain/player_stats.dart';
-import '../providers/rpg_provider.dart';
+import '../providers/sports_dashboard_provider.dart';
+import '../widgets/game_status_panel.dart';
+import '../widgets/sports_progress_panel.dart';
 import '../widgets/weekly_activity_chart.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.dashboardRepository, this.now});
+  const HomeScreen({super.key, this.dashboard, this.now});
 
-  final HomeDashboardRepository? dashboardRepository;
+  final SportsDashboardProvider? dashboard;
   final DateTime Function()? now;
 
   @override
@@ -21,46 +22,38 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final _repository =
-      widget.dashboardRepository ?? HomeDashboardRepository();
-  HomeDashboardData? _dashboard;
-  String? _user;
-  bool _loadFailed = false;
-  bool _loading = false;
-  DateTime get _today => widget.now?.call() ?? DateTime.now();
+  SportsDashboardProvider? _dashboardState;
+  bool _ownsState = false;
+  SportsDashboardProvider get _state => _dashboardState!;
+  DateTime get _today =>
+      widget.now?.call() ??
+      DateTime.now().toUtc().subtract(const Duration(hours: 5));
   DateTime get _weekStart {
     final date = _today;
     return DateTime(date.year, date.month, date.day - date.weekday + 1);
   }
 
+  bool get _loading => _state.progress.routineList.loading;
+  Future<void> _load() => _state.refresh();
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final user = context.watch<AuthProvider>().currentUser?.id;
-    if (user != _user) {
-      _user = user;
-      _dashboard = null;
-      _loading = false;
-      _loadFailed = false;
-      if (user != null) _load();
+    if (_dashboardState != null) return;
+    _dashboardState =
+        widget.dashboard ?? context.read<SportsDashboardProvider?>();
+    if (_dashboardState == null) {
+      _ownsState = true;
+      _dashboardState = SportsDashboardProvider(context.read<AuthProvider>());
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
-  Future<void> _load() async {
-    final user = _user;
-    if (user == null || _loading) return;
-    setState(() {
-      _loading = true;
-      _loadFailed = false;
-    });
-    try {
-      final data = await _repository.load(_weekStart);
-      if (mounted && user == _user) setState(() => _dashboard = data);
-    } catch (_) {
-      if (mounted && user == _user) setState(() => _loadFailed = true);
-    } finally {
-      if (mounted && user == _user) setState(() => _loading = false);
-    }
+  @override
+  void dispose() {
+    if (_ownsState) _state.dispose();
+    super.dispose();
   }
 
   void _go(String route) =>
@@ -74,12 +67,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final player = context.watch<RpgProvider>().player;
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _state,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final username =
         context.watch<AuthProvider>().currentUser?.username ?? 'Atleta';
-    final dashboard = _dashboard;
-    final suggestion = dashboard?.suggestions?.firstOrNull;
+    final quests = _state.progress.routineList;
+    final dashboard = quests.value == null
+        ? null
+        : HomeDashboardData.fromQuests(quests.value!, _weekStart);
+    final suggestion = _state.progress.suggestions.firstOrNull;
 
     return Theme(
       data: LiftTheme.data,
@@ -144,15 +144,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _weeklyCard(dashboard, player),
-                      if (_loadFailed) ...[
+                      _weeklyCard(dashboard),
+                      if (quests.problem != null) ...[
                         const SizedBox(height: 10),
                         LiftNotice(
                           icon: Icons.cloud_off_outlined,
                           message: dashboard == null
                               ? 'No se pudo cargar el avance semanal.'
                               : 'No se pudo actualizar. Se muestran los últimos datos.',
-                          onRetry: _load,
+                          onRetry: _state.progress.loadQuests,
                         ),
                       ],
                       const SizedBox(height: 12),
@@ -162,7 +162,23 @@ class _HomeScreenState extends State<HomeScreen> {
                         label: const Text('Ver misiones'),
                       ),
                       const SizedBox(height: 16),
-                      _PlayerPanel(player: player),
+                      SportsProgressPanel(
+                        dashboard: _state,
+                        onPlanning: () => _go(AppRoutes.progress),
+                      ),
+                      const SizedBox(height: 16),
+                      GameStatusPanel(dashboard: _state),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.advancedStatistics,
+                        ),
+                        icon: const Icon(Icons.query_stats),
+                        label: const Text(
+                          'Comparativa e historial por ejercicio',
+                        ),
+                      ),
                       const SizedBox(height: 16),
                       LiftPanel(
                         child: Column(
@@ -187,6 +203,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ],
                             ),
+                            if (_state.progress.overview.loading)
+                              const LinearProgressIndicator(
+                                semanticsLabel: 'Cargando sugerencias',
+                              ),
                             if (suggestion != null) ...[
                               const SizedBox(height: 12),
                               Text(
@@ -201,7 +221,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             Text(
                               suggestion != null
                                   ? '${suggestion['recommendation']}'
-                                  : dashboard?.suggestionsUnavailable == true
+                                  : _state.progress.overview.problem != null ||
+                                        _state.progress.data['aiAvailable'] ==
+                                            false
                                   ? 'La sección de sugerencias no está disponible en este momento.'
                                   : 'Solicita una sugerencia para tu rutina en Progreso.',
                               maxLines: 3,
@@ -234,10 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _weeklyCard(
-    HomeDashboardData? dashboard,
-    PlayerStats player,
-  ) => Container(
+  Widget _weeklyCard(HomeDashboardData? dashboard) => Container(
     key: const ValueKey('weekly-card'),
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
@@ -293,38 +312,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     : 'Sin datos de la semana',
                 style: const TextStyle(color: LiftTheme.muted),
               ),
-            if (player.id.isNotEmpty)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: LiftTheme.elevated,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.local_fire_department_outlined,
-                        size: 16,
-                        color: LiftTheme.amber,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        'Racha · ${player.streakDays} ${player.streakDays == 1 ? 'día' : 'días'}',
-                        style: const TextStyle(
-                          color: LiftTheme.text,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
           ],
         ),
         if (dashboard != null) ...[
@@ -342,79 +329,4 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     ),
   );
-}
-
-class _PlayerPanel extends StatelessWidget {
-  const _PlayerPanel({required this.player});
-  final PlayerStats player;
-
-  @override
-  Widget build(BuildContext context) {
-    final xpTarget = player.level > 0 ? player.level * 1000 : 1000;
-    return LiftPanel(
-      child: player.id.isEmpty
-          ? const Text('Las estadísticas del atleta aún no están disponibles.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Nivel ${player.level}',
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _meter(
-                  'Experiencia',
-                  '${player.xp} / $xpTarget XP',
-                  player.xp / xpTarget,
-                  LiftTheme.violet,
-                ),
-                const SizedBox(height: 13),
-                _meter(
-                  'Salud',
-                  '${player.hp} / 100 HP',
-                  player.hp / 100,
-                  LiftTheme.health,
-                ),
-              ],
-            ),
-    );
-  }
-
-  Widget _meter(String label, String value, double fraction, Color color) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(color: LiftTheme.muted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: fraction.clamp(0, 1).toDouble(),
-            semanticsLabel: label,
-            minHeight: 7,
-            borderRadius: BorderRadius.circular(10),
-            backgroundColor: LiftTheme.elevated,
-            color: color,
-          ),
-        ],
-      );
 }

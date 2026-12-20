@@ -57,6 +57,33 @@ class HomeDashboardData {
   final List<Map<String, dynamic>>? suggestions;
   final bool suggestionsUnavailable;
 
+  static HomeDashboardData fromQuests(
+    List<Map<String, dynamic>> quests,
+    DateTime weekStart,
+  ) {
+    final days = List<WeeklyDay>.filled(7, const WeeklyDay());
+    for (final quest in quests) {
+      final scheduled = DateTime.tryParse(
+        quest['scheduledDate'] as String? ?? '',
+      );
+      final completed = DateTime.tryParse(quest['completedAt'] as String? ?? '')
+          ?.toUtc()
+          .subtract(const Duration(hours: 5));
+      final day =
+          scheduled ?? (quest['status'] == 'COMPLETED' ? completed : null);
+      if (day == null) continue;
+      final offset = DateTime.utc(day.year, day.month, day.day)
+          .difference(
+            DateTime.utc(weekStart.year, weekStart.month, weekStart.day),
+          )
+          .inDays;
+      if (offset >= 0 && offset < 7) {
+        days[offset] = days[offset].withSession(quest['status'] as String?);
+      }
+    }
+    return HomeDashboardData(days: days);
+  }
+
   int get completed => days.fold(0, (sum, day) => sum + day.completed);
   int get planned => days.fold(0, (sum, day) => sum + day.planned);
 }
@@ -76,31 +103,13 @@ class HomeDashboardRepository {
           transport,
         ).then<Object?>((value) => value, onError: (Object _) => null),
       ]);
-      final counts = List<WeeklyDay>.filled(7, const WeeklyDay());
-      for (final quest
-          in (requests[0] as List).whereType<Map<String, dynamic>>()) {
-        final status = quest['status'] as String?;
-        final scheduled = DateTime.tryParse(
-          quest['scheduledDate'] as String? ?? '',
-        );
-        final historical = status == 'COMPLETED'
-            ? DateTime.tryParse(quest['completedAt'] as String? ?? '')
-                  ?.toLocal()
-            : null;
-        final day = scheduled ?? historical;
-        if (day == null) continue;
-        final offset = DateTime.utc(day.year, day.month, day.day)
-            .difference(
-              DateTime.utc(weekStart.year, weekStart.month, weekStart.day),
-            )
-            .inDays;
-        if (offset >= 0 && offset < 7) {
-          counts[offset] = counts[offset].withSession(status);
-        }
-      }
+      final calendar = HomeDashboardData.fromQuests(
+        (requests[0] as List).cast<Map<String, dynamic>>(),
+        weekStart,
+      );
       final progression = requests[1] as Map<String, dynamic>?;
       return HomeDashboardData(
-        days: counts,
+        days: calendar.days,
         suggestions: (progression?['suggestions'] as List?)
             ?.whereType<Map<String, dynamic>>()
             .toList(),

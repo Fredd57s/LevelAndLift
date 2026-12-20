@@ -10,6 +10,7 @@ import 'core/network/connection_diagnostics.dart';
 import 'features/ai_chat/presentation/ai_chat_provider.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/rpg_engine/presentation/providers/rpg_provider.dart';
+import 'features/rpg_engine/presentation/providers/sports_dashboard_provider.dart';
 
 void main() {
   if (kDebugMode) unawaited(checkBackendConnection());
@@ -19,6 +20,10 @@ void main() {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => RpgProvider()),
+        ChangeNotifierProvider(
+          create: (context) =>
+              SportsDashboardProvider(context.read<AuthProvider>()),
+        ),
         ChangeNotifierProvider(
           create: (context) =>
               SportsProfileProvider(context.read<AuthProvider>()),

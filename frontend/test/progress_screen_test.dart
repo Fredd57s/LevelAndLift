@@ -1,3 +1,9 @@
+import 'package:provider/provider.dart';
+
+import 'fixtures/dashboard_fixture.dart';
+
+import 'package:level_and_lift_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:level_and_lift_app/features/rpg_engine/presentation/providers/sports_dashboard_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:level_and_lift_app/features/rpg_engine/data/progression_repository.dart';
@@ -44,6 +50,22 @@ class _Repository extends ProgressionRepository {
   }
 }
 
+Widget _app(_Repository repo) {
+  final auth = DashboardAccount();
+  final dashboard = SportsDashboardProvider(
+    auth,
+    progressionRepository: repo,
+    gameRepository: DashboardGameFixture(),
+    retryDelays: const [],
+  );
+  addTearDown(dashboard.dispose);
+  addTearDown(auth.dispose);
+  return ChangeNotifierProvider<AuthProvider>.value(
+    value: auth,
+    child: MaterialApp(home: ProgressScreen(dashboard: dashboard)),
+  );
+}
+
 void main() {
   testWidgets('El resumen funciona incluso si Avisos está fuera de línea', (
     tester,
@@ -53,12 +75,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final repo = _Repository();
-    await tester.pumpWidget(
-      MaterialApp(home: ProgressScreen(repository: repo)),
-    );
+    await tester.pumpWidget(_app(repo));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('2 de 4 días cumplidos'), 160);
     expect(find.text('2 de 4 días cumplidos'), findsOneWidget);
     expect(repo.inboxCalls, 0);
+    await tester.ensureVisible(find.text('Avisos'));
     await tester.tap(find.text('Avisos'));
     await tester.pumpAndSettle();
     expect(find.text('Avisos temporalmente no disponibles.'), findsOneWidget);
@@ -67,8 +89,10 @@ void main() {
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
     expect(find.text('Rutina completada'), findsOneWidget);
+    await tester.ensureVisible(find.text('Resumen'));
     await tester.tap(find.text('Resumen'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('2 de 4 días cumplidos'), 160);
     expect(find.text('2 de 4 días cumplidos'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -77,10 +101,12 @@ void main() {
     tester,
   ) async {
     final repo = _Repository()..progressAvailable = false;
-    await tester.pumpWidget(
-      MaterialApp(home: ProgressScreen(repository: repo)),
-    );
+    await tester.pumpWidget(_app(repo));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('No pudimos cargar tu progreso.'),
+      160,
+    );
     expect(find.text('No pudimos cargar tu progreso.'), findsOneWidget);
     expect(find.text('Racha de días'), findsNothing);
     expect(find.text('Aún no hay días planificados'), findsNothing);
@@ -88,9 +114,7 @@ void main() {
 
   testWidgets('Pausar y reanudar sigue funcionando en Resumen', (tester) async {
     final repo = _Repository();
-    await tester.pumpWidget(
-      MaterialApp(home: ProgressScreen(repository: repo)),
-    );
+    await tester.pumpWidget(_app(repo));
     await tester.pumpAndSettle();
     final pause = find.text('Pausar planificación');
     await tester.ensureVisible(pause);

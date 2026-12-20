@@ -1,58 +1,35 @@
+import 'fixtures/dashboard_fixture.dart';
+
+import 'package:level_and_lift_app/features/rpg_engine/presentation/providers/sports_dashboard_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:level_and_lift_app/core/navigation/app_routes.dart';
-import 'package:level_and_lift_app/features/auth/domain/user_entity.dart';
 import 'package:level_and_lift_app/features/auth/presentation/providers/auth_provider.dart';
-import 'package:level_and_lift_app/features/rpg_engine/data/home_dashboard_repository.dart';
-import 'package:level_and_lift_app/features/rpg_engine/domain/player_stats.dart';
-import 'package:level_and_lift_app/features/rpg_engine/presentation/providers/rpg_provider.dart';
 import 'package:level_and_lift_app/features/rpg_engine/presentation/screens/home_screen.dart';
 
-class FixtureDashboard extends HomeDashboardRepository {
-  FixtureDashboard({this.fail = false});
-  final bool fail;
-
-  @override
-  Future<HomeDashboardData> load(DateTime start) async {
-    if (fail) throw StateError('offline');
-    return const HomeDashboardData(
-      days: [
-        WeeklyDay(planned: 1, completed: 1),
-        WeeklyDay(planned: 1),
-        WeeklyDay(paused: 1),
-        WeeklyDay(),
-        WeeklyDay(),
-        WeeklyDay(),
-        WeeklyDay(),
-      ],
-    );
+class FixtureDashboard extends DashboardProgressFixture {
+  FixtureDashboard({bool fail = false}) {
+    failQuests = fail;
   }
 }
 
-Widget _app(HomeDashboardRepository repository) {
-  final auth = AuthProvider()
-    ..currentUser = UserEntity(id: 'fixture', username: 'Freddy');
-  final rpg = RpgProvider()
-    ..player = const PlayerStats(
-      id: 'fixture',
-      level: 1,
-      xp: 100,
-      hp: 90,
-      streakDays: 6,
-    );
+Widget _app(FixtureDashboard repository) {
+  final auth = DashboardAccount();
+  final dashboard = SportsDashboardProvider(
+    auth,
+    progressionRepository: repository,
+    gameRepository: DashboardGameFixture(),
+    retryDelays: const [],
+  );
+  addTearDown(dashboard.dispose);
+  addTearDown(auth.dispose);
 
   return MultiProvider(
-    providers: [
-      ChangeNotifierProvider(create: (_) => auth),
-      ChangeNotifierProvider(create: (_) => rpg),
-    ],
+    providers: [ChangeNotifierProvider<AuthProvider>.value(value: auth)],
     child: MaterialApp(
-      home: HomeScreen(
-        dashboardRepository: repository,
-        now: () => DateTime(2026, 11, 2),
-      ),
+      home: HomeScreen(dashboard: dashboard, now: () => DateTime(2026, 11, 2)),
       routes: {
         AppRoutes.quests: (_) =>
             const Scaffold(body: Text('quest-destination')),
@@ -82,6 +59,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byTooltip('4 nov · Pausa programada'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Racha · 6 días'), 160);
       expect(find.text('Racha · 6 días'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('100 / 1000 XP'), 180);
       expect(find.text('90 / 100 HP'), findsOneWidget);

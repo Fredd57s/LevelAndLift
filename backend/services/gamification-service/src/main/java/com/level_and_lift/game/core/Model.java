@@ -64,6 +64,7 @@ public final class Model {
     }
     public record Reservation(String questId,String userId,String reservationId,String status,Instant authorizedAt,Instant updatedAt) {}
     public record Reward(String questId,String userId,String fingerprint) {}
+    public record RewardSummary(long pendingCount) {}
     public record Outgoing(String eventId,String eventType,Instant occurredAt,Map<String,Object> data) {}
     public record Projection(long revision,Compliance compliance) {}
     public record Settlement(String userId,String questId,String status,boolean closureFinal,Event completion) {}
