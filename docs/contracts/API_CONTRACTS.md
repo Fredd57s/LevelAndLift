@@ -29,6 +29,7 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/planning/pause | training-service | end, reason | 200 pausa |
 | POST /api/planning/resume | training-service | Sin cuerpo | 200 objeto con message |
 | GET /api/player/stats | gamification-service | Aceptar userId legado, resolver por sesión | 200 jugador |
+| GET /api/player/achievements | gamification-service | Dueño desde Bearer | 200 catálogo, fechas y estadísticas de logros |
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
@@ -127,3 +128,5 @@ Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollam
 Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFICATIONS.md) para la integración móvil de T22.
 
 El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](ATHLETE_PROFILE.md). IA consulta el contexto autorizado en cada solicitud y renueva el historial usado por el modelo cuando cambia la revisión del perfil.
+
+Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACHIEVEMENTS.md](ACHIEVEMENTS.md).

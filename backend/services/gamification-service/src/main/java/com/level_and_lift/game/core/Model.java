@@ -59,7 +59,9 @@ public final class Model {
         }
         public String fingerprint(){return digest(questId+"|"+scheduledDate+"|"+completedAt+"|"+baseXp+"|"+completionRate+"|"+exercises);}
     }
-    public record Event(String eventId,String eventType,Instant occurredAt,String userId,String fingerprint,Completion completion,LocalDate missedDate,long revision,Compliance compliance) {}
+    public record Event(String eventId,String eventType,Instant occurredAt,String userId,String fingerprint,Completion completion,LocalDate missedDate,long revision,Compliance compliance,Achievements.PauseChange pause) {
+        public Event(String eventId,String eventType,Instant occurredAt,String userId,String fingerprint,Completion completion,LocalDate missedDate,long revision,Compliance compliance) { this(eventId,eventType,occurredAt,userId,fingerprint,completion,missedDate,revision,compliance,null); }
+    }
     public record Reservation(String questId,String userId,String reservationId,String status,Instant authorizedAt,Instant updatedAt) {}
     public record Reward(String questId,String userId,String fingerprint) {}
     public record Outgoing(String eventId,String eventType,Instant occurredAt,Map<String,Object> data) {}

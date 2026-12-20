@@ -18,7 +18,9 @@
         "user.registered",
         "training.completed",
         "progress.missed",
-        "progress.compliance"
+        "progress.compliance",
+        "training.paused",
+        "training.resumed"
       ],
       "queue": "gamification-service.events",
       "deliveryExchange": "gamification-service.delivery",

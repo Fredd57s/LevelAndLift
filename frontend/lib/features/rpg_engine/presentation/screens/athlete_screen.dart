@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 import '../../../../core/navigation/app_routes.dart';
 import '../../../../core/widgets/custom_nav_bar.dart';
 import '../../../../core/widgets/lift_theme.dart';
+import '../../../achievements/data/achievements_repository.dart';
+import '../../../achievements/presentation/achievements_screen.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/rpg_provider.dart';
 
 class AthleteScreen extends StatelessWidget {
-  const AthleteScreen({super.key});
+  final AchievementsRepository? achievementsRepository;
+  const AthleteScreen({super.key, this.achievementsRepository});
 
   @override
   Widget build(BuildContext context) {
@@ -207,6 +210,8 @@ class AthleteScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 16),
+                    AchievementOverview(repository: achievementsRepository),
                     const SizedBox(height: 16),
                     TextButton.icon(
                       icon: const Icon(Icons.logout),

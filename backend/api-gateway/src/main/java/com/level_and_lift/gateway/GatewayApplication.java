@@ -64,7 +64,7 @@ public class GatewayApplication {
                 .uri(config.target(config.training())))
             .route("update", r -> r.method("PUT").and().path("/api/planning/session",
                 "/api/quests/{questId}/exercises/{exerciseId}").uri(config.target(config.training())))
-            .route("stats", r -> r.method("GET").and().path("/api/player/stats").uri(config.target(config.gamification())))
+            .route("stats", r -> r.method("GET").and().path("/api/player/stats", "/api/player/achievements").uri(config.target(config.gamification())))
             .route("recover", r -> r.method("POST").and().path("/api/player/recover").uri(config.target(config.gamification())))
             .route("progress", r -> r.method("GET").and().path("/api/progression").uri(config.target(config.progress())))
             .route("recommendation", r -> r.method("POST").and().path("/api/progression/recommendation")

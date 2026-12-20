@@ -16,6 +16,7 @@ public class GameController {
     public GameController(Gamification game,SessionIdentity identities,@Value("${game.internal-token:}")String secret){this.game=game;this.identities=identities;this.secret=secret;}
     private String user(HttpServletRequest request){var headers=Collections.list(request.getHeaders("Authorization"));if(headers.size()!=1)throw new GameFailure(401,"Sesión requerida o expirada");return identities.validate(headers.getFirst());}
     @GetMapping("/api/player/stats") public Player stats(HttpServletRequest request){return game.stats(user(request));}
+    @GetMapping("/api/player/achievements") public ResponseEntity<Achievements.Summary> achievements(HttpServletRequest request){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(game.achievements(user(request)));}
     @PostMapping("/api/player/recover") public Player recover(HttpServletRequest request){return game.recover(user(request));}
     public record ReserveRequest(String userId) {}
     private void internal(HttpServletRequest request){

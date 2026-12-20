@@ -119,7 +119,7 @@ class GatewayTest {
                 "training GET /api/routine-templates", "training POST /api/routine-templates",
                 "training GET /api/routine-templates/t", "training PUT /api/routine-templates/t",
                 "training POST /api/routine-templates/t/schedule",
-                "gamification GET /api/player/stats?userId=other", "gamification POST /api/player/recover",
+                "gamification GET /api/player/achievements?userId=other", "gamification GET /api/player/stats?userId=other", "gamification POST /api/player/recover",
                 "progress GET /api/progression", "ai POST /api/progression/recommendation",
                 "ai POST /api/ai/chat", "notification GET /api/notifications", "notification GET /api/notifications/unread-count", "notification GET /api/notifications/preferences",
                 "notification PUT /api/notifications/preferences", "notification PUT /api/notifications/n/read")) {

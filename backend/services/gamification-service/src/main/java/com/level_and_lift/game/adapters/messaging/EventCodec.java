@@ -13,11 +13,11 @@ public class EventCodec {
         try{
             if(bytes.length>EventTopology.MAX_BYTES)throw new IllegalArgumentException();
             var root=json.readValue(bytes,Map.class);String type=text(root,"eventType"),source=text(root,"source");
-            String expected=switch(type){case "user.registered"->"auth-service";case "training.completed"->"training-service";case "progress.missed","progress.compliance"->"progress-service";default->throw new IllegalArgumentException();};
+            String expected=switch(type){case "user.registered"->"auth-service";case "training.completed","training.paused","training.resumed"->"training-service";case "progress.missed","progress.compliance"->"progress-service";default->throw new IllegalArgumentException();};
             if(!source.equals(expected)||number(root,"version")!=EventTopology.VERSION)throw new IllegalArgumentException();
             String id=text(root,"eventId");Model.uuid(id);Instant at=Instant.parse(text(root,"occurredAt"));
             Map<String,Object> data=(Map<String,Object>)root.get("data");String user=text(data,"userId");Model.uuid(user);
-            Completion completed=null;LocalDate missed=null;long revision=0;Compliance compliance=null;
+            Completion completed=null;LocalDate missed=null;long revision=0;Compliance compliance=null;com.level_and_lift.game.core.Achievements.PauseChange pause=null;
             if(type.equals("training.completed")){
                 double rate=decimal(data,"completionRate");var exercises=new ArrayList<Exercise>();
                 for(var item:(List<Map<String,Object>>)data.get("exercises")){
@@ -30,7 +30,20 @@ public class EventCodec {
                 completed=new Completion(text(data,"questId"),number(data,"revision"),LocalDate.parse(text(data,"scheduledDate")),Instant.parse(text(data,"completedAt")),Math.toIntExact(number(data,"baseXp")),rate,exercises);
             }else if(type.equals("progress.missed"))missed=LocalDate.parse(text(data,"scheduledDate"));
             else if(type.equals("progress.compliance")){revision=number(data,"revision");if(revision<1)throw new IllegalArgumentException();compliance=compliance(data.get("compliance"));}
-            return new Event(id,type,at,user,Model.digest(json.writeValueAsString(canonical(root))),completed,missed,revision,compliance);
+            if(type.equals("training.paused") || type.equals("training.resumed")) {
+                String pauseId=text(data,"pauseId");Model.uuid(pauseId);
+                LocalDate start=null,end=null,resumed=null;
+                if(type.equals("training.paused")) {
+                    start=LocalDate.parse(text(data,"start"));
+                    if(data.get("end")!=null)end=LocalDate.parse(text(data,"end"));
+                    if(start.isAfter(at.atZone(Model.ZONE).toLocalDate()) || end!=null&&end.isBefore(start))throw new IllegalArgumentException();
+                } else {
+                    resumed=LocalDate.parse(text(data,"resumedOn"));
+                    if(resumed.isAfter(at.atZone(Model.ZONE).toLocalDate()))throw new IllegalArgumentException();
+                }
+                pause=new com.level_and_lift.game.core.Achievements.PauseChange(pauseId,start,end,resumed);
+            }
+            return new Event(id,type,at,user,Model.digest(json.writeValueAsString(canonical(root))),completed,missed,revision,compliance,pause);
         }catch(GameFailure e){throw e;}catch(RuntimeException e){throw new GameFailure(400,"Evento incompatible con el contrato v1");}
     }
     private Object canonical(Object value){if(value instanceof Map<?,?> m){var out=new TreeMap<String,Object>();m.forEach((k,v)->out.put((String)k,canonical(v)));return out;}if(value instanceof List<?> xs)return xs.stream().map(this::canonical).toList();return value;}

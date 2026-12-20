@@ -9,7 +9,7 @@ COPY target/gamification-service.jar /build/target/gamification-service.jar
 FROM ${ARTIFACT_SOURCE} AS artifact
 FROM eclipse-temurin:21-jre
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN curl --version
 WORKDIR /app
 COPY --from=artifact /build/target/gamification-service.jar app.jar
 USER 10001:10001

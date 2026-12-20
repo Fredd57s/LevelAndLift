@@ -5,9 +5,10 @@ import com.level_and_lift.game.ports.outbound.*;
 import java.time.*;
 import java.util.*;
 public class GameService implements Gamification {
-    private final Store store;private final Transactions tx;private final ProgressStatus progress;private final Clock clock;
-    public GameService(Store store,Transactions tx,ProgressStatus progress,Clock clock){this.store=store;this.tx=tx;this.progress=progress;this.clock=clock;}
+    private final AchievementService achievements;private final Store store;private final Transactions tx;private final ProgressStatus progress;private final Clock clock;
+    public GameService(Store store,Transactions tx,ProgressStatus progress,Clock clock,AchievementService achievements){this.achievements=achievements;this.store=store;this.tx=tx;this.progress=progress;this.clock=clock;}
     private Player player(String id,boolean lock){Model.uuid(id);return store.player(id,lock).orElseThrow(()->GameFailure.unavailable("Tu jugador se está inicializando; vuelve a consultar"));}
+    public Achievements.Summary achievements(String user){return achievements.summary(player(user,false));}
     public Player stats(String user){return player(user,false);}
     public Player recover(String user){return tx.required(()->{var next=player(user,true).recover(LocalDate.now(clock.withZone(Model.ZONE)));store.save(next);return next;});}
     public Reservation reserve(String user,String quest){
@@ -41,6 +42,7 @@ public class GameService implements Gamification {
             switch(e.eventType()){
                 case "user.registered" -> { /* Never reset an existing/imported player. */ }
                 case "training.completed" -> complete(p,e.completion());
+                case "training.paused","training.resumed" -> achievements.pause(e);
                 case "progress.missed" -> {
                     if(e.missedDate()==null||!e.missedDate().isBefore(LocalDate.now(clock.withZone(Model.ZONE))))throw new GameFailure(400,"Incumplimiento debe corresponder a un día pasado");
                     if(!store.missed(p.userId(),e.missedDate())){store.save(p.penalize());store.markMissed(p.userId(),e.missedDate(),true);}
@@ -53,6 +55,7 @@ public class GameService implements Gamification {
                             if(projection.revision()<e.revision())throw GameFailure.unavailable("Proyección de cumplimiento incompleta");
                         }
                         store.save(p.project(projection.revision(),projection.compliance()));
+                        achievements.compliance(p.userId(),projection);
                     }
                 }
                 default -> throw new GameFailure(400,"Tipo de evento incompatible");
@@ -80,6 +83,7 @@ public class GameService implements Gamification {
         volumes.forEach((name,volume)->store.record(p.userId(),name,Math.max(volume,baselines.getOrDefault(name,0d))));
         store.saveReservation(new Reservation(c.questId(),p.userId(),reservation.reservationId(),"SETTLED",reservation.authorizedAt(),clock.instant()));
         for(int level=p.level()+1;level<=next.level();level++)store.emit(new Outgoing(Model.stableId("player.level-up:"+p.userId()+":"+level),"player.level-up",clock.instant(),Map.of("userId",p.userId(),"questId",c.questId(),"level",level)));
+        achievements.completed(p.userId(),c,record);
         improvements.forEach((exercise,volume)->store.emit(new Outgoing(Model.stableId("player.record:"+c.questId()+":"+exercise),"player.record",clock.instant(),Map.of("userId",p.userId(),"questId",c.questId(),"exercise",exercise,"volume",volume))));
     }
 }

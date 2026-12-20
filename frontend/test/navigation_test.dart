@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:level_and_lift_app/features/achievements/data/achievements_repository.dart';
+import 'package:level_and_lift_app/features/achievements/domain/achievement.dart';
 import 'package:level_and_lift_app/core/widgets/custom_nav_bar.dart';
 import 'package:level_and_lift_app/core/navigation/app_routes.dart';
 import 'package:level_and_lift_app/app/app_router.dart';
@@ -14,6 +16,17 @@ import 'package:level_and_lift_app/features/rpg_engine/presentation/screens/prog
 import 'package:level_and_lift_app/features/quests/presentation/quests_screen.dart';
 import 'package:level_and_lift_app/features/quests/presentation/create_quest_screen.dart';
 import 'package:level_and_lift_app/features/quests/data/training_repository.dart';
+
+class NavigationAchievementsRepository extends AchievementsRepository {
+  @override
+  Future<AchievementSummary> read() async => const AchievementSummary(
+    unlocked: 0,
+    total: 4,
+    percentage: 0,
+    timeZone: 'America/Guayaquil',
+    achievements: [],
+  );
+}
 
 class NavigationTrainingRepository extends TrainingRepository {
   int reads = 0;
@@ -247,7 +260,9 @@ void main() {
         ],
         child: MaterialApp(
           navigatorKey: navigator,
-          home: const AthleteScreen(),
+          home: AthleteScreen(
+            achievementsRepository: NavigationAchievementsRepository(),
+          ),
           routes: {
             AppRoutes.login: (_) =>
                 const Scaffold(body: Text('session-closed')),
@@ -256,7 +271,10 @@ void main() {
       ),
     );
     expect(find.text('Atleta de prueba'), findsOneWidget);
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Cerrar sesión'), 200);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cerrar sesión'));
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(auth.currentUser, isNull);
