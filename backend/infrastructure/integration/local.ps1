@@ -12,8 +12,7 @@ try {
     }
     $options = @('--env-file', '.env.integration', '-p', 'levelandlift-integracion',
         '-f', 'compose.yaml', '-f', 'backend/infrastructure/integration/compose.yaml',
-        '--profile', 'auth', '--profile', 'training', '--profile', 'gamification',
-        '--profile', 'progress', '--profile', 'ai')
+        '--profile', 'services')
     switch ($Action) {
         'Start' { docker compose @options up -d --no-build --wait --wait-timeout 150 }
         'Stop' { docker compose @options stop }
