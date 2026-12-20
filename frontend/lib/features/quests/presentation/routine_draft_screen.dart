@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/network/training_api.dart';
 import '../../athlete_profile/domain/sports_profile.dart';
 import '../data/training_repository.dart';
 
 class RoutineDraftScreen extends StatefulWidget {
-  const RoutineDraftScreen({super.key, required this.repository});
+  const RoutineDraftScreen({
+    super.key,
+    required this.repository,
+    this.onSessionExpired,
+  });
 
   final TrainingRepository repository;
+  final VoidCallback? onSessionExpired;
 
   @override
   State<RoutineDraftScreen> createState() => _RoutineDraftScreenState();
@@ -33,7 +39,15 @@ class _RoutineDraftScreenState extends State<RoutineDraftScreen> {
       });
       if (mounted) Navigator.pop(context, draft);
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (!mounted) return;
+      if (error is TrainingApiException &&
+          error.sessionExpired &&
+          widget.onSessionExpired != null) {
+        widget.onSessionExpired!();
+        Navigator.pop(context);
+      } else {
+        setState(() => _error = '$error');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

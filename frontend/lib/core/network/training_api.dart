@@ -12,7 +12,14 @@ String newRequestKey() =>
 
 class TrainingApiException implements Exception {
   final String message;
-  const TrainingApiException(this.message);
+  final int? statusCode;
+  final bool resultUncertain;
+  const TrainingApiException(
+    this.message, {
+    this.statusCode,
+    this.resultUncertain = false,
+  });
+  bool get sessionExpired => statusCode == 401;
   @override
   String toString() => message;
 }
@@ -50,6 +57,7 @@ class TrainingApi {
       if (response.statusCode == 401) {
         throw const TrainingApiException(
           'Tu sesión venció. Vuelve a iniciar sesión.',
+          statusCode: 401,
         );
       }
       var message = response.statusCode == 429
@@ -63,14 +71,20 @@ class TrainingApi {
       } on FormatException {
         /* Do not expose server traces or HTML. */
       }
-      throw TrainingApiException(message);
+      throw TrainingApiException(
+        message,
+        statusCode: response.statusCode,
+        resultUncertain: response.statusCode == 504,
+      );
     } on TimeoutException {
       throw const TrainingApiException(
         'La respuesta tardó demasiado. Actualiza para comprobar si se guardó antes de reintentar.',
+        resultUncertain: true,
       );
     } on http.ClientException {
       throw const TrainingApiException(
         'No hay conexión con el servidor. Comprueba la conexión y vuelve a intentar.',
+        resultUncertain: true,
       );
     } finally {
       if (client == null) transport.close();
