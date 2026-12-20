@@ -8,6 +8,7 @@ import '../../../core/network/training_api.dart';
 import '../../rpg_engine/presentation/providers/rpg_provider.dart';
 import '../../rpg_engine/presentation/screens/progress_screen.dart';
 import '../data/training_repository.dart';
+import '../domain/training_calendar.dart';
 import 'quest_provider.dart';
 import 'exercise_execution_dialog.dart';
 import 'create_quest_screen.dart';
@@ -22,10 +23,15 @@ class QuestsScreen extends StatefulWidget {
 
 class _QuestsScreenState extends State<QuestsScreen> {
   late final _state = QuestProvider(widget.repository ?? TrainingRepository());
-  DateTime _week = DateUtils.dateOnly(DateTime.now())
-      .subtract(Duration(days: DateTime.now().weekday - 1));
+  late DateTime _week = DateUtils.addDaysToDate(
+    trainingToday(),
+    1 - trainingToday().weekday,
+  );
   bool _allDates = true;
   bool _copying = false;
+  bool _canceling = false;
+  String? _copyPayload;
+  String? _copyRequestKey;
   final _savingTemplates = <String>{};
   @override
   void initState() {
@@ -39,10 +45,20 @@ class _QuestsScreenState extends State<QuestsScreen> {
     super.dispose();
   }
 
-  String _date(DateTime date) => date.toIso8601String().substring(0, 10);
-  void _message(String text) {
+  String _date(DateTime date) => trainingDateKey(date);
+  void _message(String text, {bool checkSaved = false}) {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(text),
+          action: checkSaved
+              ? SnackBarAction(
+                  label: 'Consultar estado',
+                  onPressed: _state.load,
+                )
+              : null,
+        ),
+      );
     }
   }
 
@@ -61,6 +77,10 @@ class _QuestsScreenState extends State<QuestsScreen> {
       builder: (_) => ExerciseExecutionDialog(
         exercise: exercise,
         save: (values) => _state.record(quest, exercise, values),
+        readSaved: () => _state.savedExercise(
+          quest['questId'] as String,
+          exercise['id'] as String,
+        ),
       ),
     );
     if (saved == true) _message('Ejercicio guardado');
@@ -76,9 +96,9 @@ class _QuestsScreenState extends State<QuestsScreen> {
         ),
       ),
     );
-    if (changed == true) {
+    if (mounted) {
       await _state.load();
-      if (mounted) await _refreshPlayer();
+      if (changed == true && mounted) await _refreshPlayer();
     }
   }
 
@@ -120,7 +140,8 @@ class _QuestsScreenState extends State<QuestsScreen> {
         ],
       ),
     );
-    if (scope == null) return;
+    if (scope == null || !mounted) return;
+    setState(() => _canceling = true);
     try {
       await _state.repository.change({
         'questId': quest['questId'],
@@ -130,12 +151,17 @@ class _QuestsScreenState extends State<QuestsScreen> {
       await _state.load();
       if (mounted) await _refreshPlayer();
     } catch (e) {
-      _message('$e');
+      _message('$e', checkSaved: true);
+    } finally {
+      if (mounted) setState(() => _canceling = false);
     }
   }
 
   Future<void> _copyWeek() async {
-    var source = _week;
+    final today = trainingToday();
+    final first = DateUtils.addDaysToDate(today, -365);
+    final last = lastTrainingDate(today);
+    var source = clampTrainingDate(_week, first, last);
     var weeks = 1;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -152,16 +178,15 @@ class _QuestsScreenState extends State<QuestsScreen> {
                 onTap: () async {
                   final day = await showDatePicker(
                     context: ctx,
-                    initialDate: source,
-                    firstDate: DateTime.now().subtract(
-                      const Duration(days: 365),
-                    ),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                    initialDate: clampTrainingDate(source, first, last),
+                    firstDate: first,
+                    lastDate: last,
                   );
-                  if (day != null) {
+                  if (day != null && ctx.mounted) {
                     update(
-                      () => source = day.subtract(
-                        Duration(days: day.weekday - 1),
+                      () => source = DateUtils.addDaysToDate(
+                        day,
+                        1 - day.weekday,
                       ),
                     );
                   }
@@ -197,30 +222,31 @@ class _QuestsScreenState extends State<QuestsScreen> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _copying = true);
+    final payload = '${_date(source)}/$weeks';
+    if (_copyPayload != payload) {
+      _copyPayload = payload;
+      _copyRequestKey = newRequestKey();
+    }
     try {
-      await _state.repository.copyWeek(_date(source), weeks, newRequestKey());
+      await _state.repository.copyWeek(_date(source), weeks, _copyRequestKey!);
+      _copyPayload = null;
+      _copyRequestKey = null;
       await _state.load();
       _message('Semana repetida sin duplicar sesiones existentes');
     } catch (e) {
-      _message('$e');
+      _message('$e', checkSaved: true);
     } finally {
       if (mounted) setState(() => _copying = false);
     }
   }
 
-  String _status(String? status) => switch (status) {
-    'COMPLETED' => 'Completada',
-    'PAUSED' => 'Pausada',
-    'CANCELLED' => 'Cancelada',
-    'IN_PROGRESS' => 'En progreso',
-    'FAILED' => 'Incumplida',
-    'PARTIAL' => 'Parcial',
-    _ => 'Pendiente',
-  };
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _state,
     builder: (context, _) {
+      final busy =
+          _state.loading || _state.saving.isNotEmpty || _copying || _canceling;
+      final today = _date(trainingToday());
       final quests =
           _state.quests
               .where((q) => (q['status'] == 'COMPLETED') == widget.history)
@@ -252,12 +278,12 @@ class _QuestsScreenState extends State<QuestsScreen> {
               if (!widget.history)
                 IconButton(
                   tooltip: 'Repetir semana',
-                  onPressed: _copying ? null : _copyWeek,
+                  onPressed: busy ? null : _copyWeek,
                   icon: const Icon(Icons.event_repeat),
                 ),
               IconButton(
                 tooltip: 'Actualizar',
-                onPressed: _state.loading ? null : _state.load,
+                onPressed: busy ? null : _state.load,
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -266,11 +292,11 @@ class _QuestsScreenState extends State<QuestsScreen> {
               ? null
               : FloatingActionButton.extended(
                   onPressed: () async {
-                    final created = await Navigator.pushNamed<bool>(
+                    await Navigator.pushNamed<bool>(
                       context,
                       AppRoutes.createQuest,
                     );
-                    if (created == true) await _state.load();
+                    if (mounted) await _state.load();
                   },
                   icon: const Icon(Icons.add),
                   label: const Text('Crear planificación'),
@@ -283,7 +309,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      if (_state.loading || _copying)
+                      if (_state.loading || _copying || _canceling)
                         const LinearProgressIndicator(),
                       SegmentedButton<bool>(
                         showSelectedIcon: false,
@@ -347,20 +373,25 @@ class _QuestsScreenState extends State<QuestsScreen> {
                             final excused =
                                 q['status'] == 'PAUSED' ||
                                 q['status'] == 'CANCELLED';
+                            final date = q['scheduledDate'] as String?;
+                            final future =
+                                date != null && date.compareTo(today) > 0;
+                            final canExecute = !done && !excused && !future;
                             final editable =
                                 !done &&
                                 !excused &&
-                                '${q['scheduledDate']}'.compareTo(
-                                      _date(DateTime.now()),
-                                    ) >=
-                                    0;
+                                date != null &&
+                                date.compareTo(today) >= 0;
                             final exercises = (q['exercises'] as List? ?? [])
                                 .whereType<Map<String, dynamic>>();
-                            final registered = exercises
-                                .where(
-                                  (e) => (e['completedSets'] as num? ?? 0) > 0,
-                                )
+                            final reached = exercises
+                                .where(exerciseGoalReached)
                                 .length;
+                            final required = requiredExercises(
+                              exercises.length,
+                            );
+                            final canClose =
+                                exercises.isNotEmpty && reached >= required;
                             final tone = done
                                 ? LiftTheme.accent
                                 : excused
@@ -386,7 +417,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                         LiftTheme.dateLabel(q['scheduledDate']),
                                       ),
                                       Text(
-                                        _status(q['status']),
+                                        missionStatusLabel(q['status']),
                                         style: TextStyle(
                                           color: tone,
                                           fontWeight: FontWeight.w600,
@@ -394,7 +425,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                       ),
                                       if (exercises.isNotEmpty)
                                         Text(
-                                          '$registered/${exercises.length} registrados',
+                                          '$reached/${exercises.length} cumplidos',
                                         ),
                                     ],
                                   ),
@@ -408,9 +439,9 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                     for (final e in exercises)
                                       Builder(
                                         builder: (context) {
-                                          final completed =
-                                              (e['completedSets'] as num) >=
-                                              (e['targetSets'] as num);
+                                          final completed = exerciseGoalReached(
+                                            e,
+                                          );
                                           return ListTile(
                                             title: Text('${e['name']}'),
                                             subtitle: Text(
@@ -429,27 +460,35 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                                     child:
                                                         CircularProgressIndicator(),
                                                   )
-                                                : const Icon(Icons.edit),
-                                            onTap:
-                                                done ||
-                                                    excused ||
-                                                    _state.saving.contains(
-                                                      e['id'],
-                                                    )
-                                                ? null
-                                                : () => _record(q, e),
+                                                : canExecute
+                                                ? const Icon(Icons.edit)
+                                                : null,
+                                            enabled: canExecute && !busy,
+                                            onTap: canExecute && !busy
+                                                ? () => _record(q, e)
+                                                : null,
                                           );
                                         },
                                       ),
-                                    if (!done && !excused)
+                                    if (future && !done && !excused)
+                                      const Padding(
+                                        padding: EdgeInsets.all(8),
+                                        child: Text(
+                                          'Podrás registrar ejercicios desde la fecha programada.',
+                                        ),
+                                      ),
+                                    if (canExecute && !canClose && required > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.all(8),
+                                        child: Text(
+                                          'Cumple al menos $required de ${exercises.length} ejercicios para cerrar la misión.',
+                                        ),
+                                      ),
+                                    if (canExecute)
                                       Padding(
                                         padding: const EdgeInsets.all(8),
                                         child: FilledButton(
-                                          onPressed:
-                                              _state.saving.contains(
-                                                    q['questId'],
-                                                  ) ||
-                                                  _state.saving.isNotEmpty
+                                          onPressed: busy || !canClose
                                               ? null
                                               : () async {
                                                   try {
@@ -461,13 +500,16 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                                       await _refreshPlayer();
                                                     }
                                                   } catch (e) {
-                                                    _message('$e');
+                                                    _message(
+                                                      '$e',
+                                                      checkSaved: true,
+                                                    );
                                                   }
                                                 },
                                           child: Text(
                                             _state.saving.contains(q['questId'])
                                                 ? 'Completando…'
-                                                : 'Completar misión (mínimo 80 %)',
+                                                : 'Completar misión',
                                           ),
                                         ),
                                       ),
@@ -476,7 +518,9 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                       children: [
                                         if (editable)
                                           TextButton.icon(
-                                            onPressed: () => _edit(q),
+                                            onPressed: busy
+                                                ? null
+                                                : () => _edit(q),
                                             icon: const Icon(
                                               Icons.edit_calendar,
                                             ),
@@ -486,7 +530,9 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                           ),
                                         if (editable)
                                           TextButton.icon(
-                                            onPressed: () => _cancel(q),
+                                            onPressed: busy
+                                                ? null
+                                                : () => _cancel(q),
                                             icon: const Icon(Icons.event_busy),
                                             label: const Text('Cancelar'),
                                           ),

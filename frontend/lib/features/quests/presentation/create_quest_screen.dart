@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/network/training_api.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
+import '../../../core/widgets/lift_theme.dart';
 import '../data/training_repository.dart';
+import '../domain/training_calendar.dart';
 import 'exercise_catalog_screen.dart';
 import 'routine_draft_screen.dart';
 import 'routine_templates_screen.dart';
@@ -43,9 +45,9 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
   final _form = GlobalKey<FormState>();
   bool _saving = false;
   bool _dirty = false;
-  DateTime _date = DateTime.now();
-  DateTime _end = DateTime.now().add(const Duration(days: 27));
-  final Set<int> _weekdays = {DateTime.now().weekday};
+  late DateTime _date = trainingToday();
+  late DateTime _end = DateUtils.addDaysToDate(_date, 27);
+  late final Set<int> _weekdays = {_date.weekday};
   final Set<String> _dates = {};
   int _mode = 0;
   int _interval = 1;
@@ -193,7 +195,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     );
     if (!mounted || draft == null) return;
     final days = (draft['weekdays'] as List).cast<int>();
-    final today = DateUtils.dateOnly(DateTime.now());
+    final today = trainingToday();
     final suggestedDates =
         days
             .map(
@@ -228,8 +230,109 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     if (mounted) Navigator.pop(context);
   }
 
+  bool _targetsChanged(List<Map<String, dynamic>> targets) {
+    final original = widget.initialQuest!['exercises'] as List;
+    if (original.length != targets.length) return true;
+    for (var index = 0; index < targets.length; index++) {
+      final before = original[index] as Map<String, dynamic>;
+      final after = targets[index];
+      if (before['name'] != after['name'] ||
+          before['catalogId'] != after['catalogId'] ||
+          before['targetSets'] != after['sets'] ||
+          before['targetReps'] != after['reps'] ||
+          before['targetWeightKg'] != after['weightKg']) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _confirmEdit() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Confirmar cambios'),
+          content: Text(
+            _futureSeries
+                ? 'Se actualizarán esta sesión y las futuras de la serie.'
+                : 'Se actualizará la sesión del ${LiftTheme.date(_date)}.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Volver'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirmar'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> _checkSavedPlan() async {
+    late final untilReload = _repository.list();
+    final initial = widget.initialQuest;
+    final title = _title.text.trim();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Planificación guardada'),
+        content: SizedBox(
+          width: 360,
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: untilReload,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const LinearProgressIndicator();
+              }
+              if (snapshot.hasError) {
+                return Text('No se pudo consultar. ${snapshot.error}');
+              }
+              final rows = snapshot.data!.where(
+                (row) => initial == null
+                    ? row['title'] == title
+                    : row['questId'] == initial['questId'] ||
+                          (initial['planId'] != null &&
+                              row['planId'] == initial['planId']),
+              );
+              if (rows.isEmpty) {
+                return const Text(
+                  'No hay sesiones guardadas para esta consulta.',
+                );
+              }
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final row in rows)
+                      ListTile(
+                        title: Text(row['title'] as String),
+                        subtitle: Text(
+                          '${LiftTheme.dateLabel(row['scheduledDate'])} · ${missionStatusLabel(row['status'])}',
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _save({bool asTemplate = false}) async {
-    if (!_form.currentState!.validate()) return;
+    if (_saving || !_form.currentState!.validate()) return;
+    if (_editing && !await _confirmEdit()) return;
+    if (!mounted) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -249,7 +352,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             )
             .toList(),
       };
-      final date = _date.toIso8601String().substring(0, 10);
+      final date = trainingDateKey(_date);
       if (_templateEditor) {
         body['version'] = widget.initialTemplate!['version'];
         await _repository.editTemplate(
@@ -271,10 +374,18 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
           'futureSeries': _futureSeries,
           'cancel': false,
         });
-        if (_hasExecution) body.remove('exercises');
+        if (_hasExecution ||
+            !_targetsChanged(body['exercises'] as List<Map<String, dynamic>>)) {
+          body.remove('exercises');
+        }
         await _repository.change(body);
       } else {
         if (_mode == 2) {
+          if (recurringSessionCount(_date, _end, _weekdays, _interval) == 0) {
+            throw const TrainingApiException(
+              'Selecciona días que coincidan con el periodo de repetición.',
+            );
+          }
           body.addAll({
             'start': date,
             'end': _end.toIso8601String().substring(0, 10),
@@ -416,24 +527,18 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                 onTap: _saving
                     ? null
                     : () async {
-                        final today = DateTime.now();
+                        final today = trainingToday();
+                        final last = lastTrainingDate(today);
                         final selected = await showDatePicker(
                           context: context,
-                          initialDate: _date,
-                          firstDate: DateTime(
-                            today.year,
-                            today.month,
-                            today.day,
-                          ),
-                          lastDate: DateTime(
-                            today.year + 1,
-                            today.month,
-                            today.day,
-                          ),
+                          initialDate: clampTrainingDate(_date, today, last),
+                          firstDate: today,
+                          lastDate: last,
                         );
                         if (selected != null && mounted) {
                           setState(() {
                             _date = selected;
+                            _end = clampTrainingDate(_end, _date, last);
                             if (!_templateEditor && _mode == 1) {
                               _dates.add(
                                 selected.toIso8601String().substring(0, 10),
@@ -469,15 +574,16 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                 onTap: _saving
                     ? null
                     : () async {
+                        final today = trainingToday();
+                        final last = lastTrainingDate(today);
+                        final first = clampTrainingDate(_date, today, last);
                         final end = await showDatePicker(
                           context: context,
-                          initialDate: _end.isBefore(_date) ? _date : _end,
-                          firstDate: DateUtils.dateOnly(_date),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 365),
-                          ),
+                          initialDate: clampTrainingDate(_end, first, last),
+                          firstDate: first,
+                          lastDate: last,
                         );
-                        if (end != null) {
+                        if (end != null && mounted) {
                           setState(() {
                             _end = end;
                             _dirty = true;
@@ -529,6 +635,9 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                         _dirty = true;
                       }),
               ),
+              Text(
+                'Sesiones previstas: ${recurringSessionCount(_date, _end, _weekdays, _interval)}',
+              ),
             ],
             if (_editing && widget.initialQuest!['planId'] != null)
               SwitchListTile(
@@ -559,7 +668,9 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       children: [
-                        if (_aiDraft && _targets.length > 1)
+                        if (_targets.length > 1 &&
+                            !_hasExecution &&
+                            _activeTemplate == null)
                           Align(
                             alignment: Alignment.centerRight,
                             child: IconButton(
@@ -661,8 +772,17 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                 icon: const Icon(Icons.bookmark_add_outlined),
                 label: const Text('Guardar como plantilla'),
               ),
-            if (_error != null)
-              Text(_error!, style: const TextStyle(color: Colors.red)),
+            if (_error != null) ...[
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              if (!_templateEditor)
+                TextButton(
+                  onPressed: _saving ? null : _checkSavedPlan,
+                  child: const Text('Consultar planificación guardada'),
+                ),
+            ],
             FilledButton(
               onPressed: _saving ? null : _save,
               child: Text(
