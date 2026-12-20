@@ -32,6 +32,7 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | GET /api/player/achievements | gamification-service | Dueño desde Bearer | 200 catálogo, fechas y estadísticas de logros |
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
+| GET /api/progression/analytics | progress-service | start, end, groupBy, ejercicio opcional y paginación | 200 métricas, gráfico, historial y comparación por dueño |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
 | POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
 | GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
@@ -130,3 +131,5 @@ Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFI
 El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](ATHLETE_PROFILE.md). IA consulta el contexto autorizado en cada solicitud y renueva el historial usado por el modelo cuando cambia la revisión del perfil.
 
 Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACHIEVEMENTS.md](ACHIEVEMENTS.md).
+
+Las consultas por periodo y ejercicio de T20 se detallan en [ADVANCED_STATISTICS.md](ADVANCED_STATISTICS.md). La ausencia de registros usa null/hasRecords=false; no se mezcla volumen con carga y repeticiones sin carga.

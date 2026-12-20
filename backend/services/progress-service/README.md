@@ -22,6 +22,7 @@ Las alertas progress.stagnated se publican solo después de confirmar los 21 dí
 
 | Método | Ruta | Acceso |
 |---|---|---|
+| GET | /api/progression/analytics | Bearer; rango, ejercicio y comparativas T20 |
 | GET | /api/progression | Bearer validado en T13; resumen Flutter |
 | GET | /internal/progress/compliance/{userId} | X-Service-Token; contrato real que consulta T14 |
 | GET | /internal/progress/metrics/{userId} | X-Service-Token; métricas para IA, sin pedir sugerencias |
@@ -67,6 +68,7 @@ Migraciones propias con checksum, bloqueo de migración PostgreSQL y transacció
 
 - V001: usuarios/proyecciones, pausas, inbox, días revisados, alertas y outbox.
 - V002: auditoría de importación.
+- V003: fecha real de ejecución e índice para estadísticas por periodo.
 
 Los checksums normalizan CRLF/LF. No hay baseline implícito, limpieza ni DDL en ejecución normal. La conexión propietaria PROGRESS_MIGRATION_DATABASE_URL solo se usa desde el anfitrión; no se entrega al contenedor. Si se omite, el CLI utiliza PROGRESS_DATABASE_URL.
 
@@ -112,3 +114,11 @@ Cubre neutralidad, semanas incompletas, días/zonas, carga cero, reintentos conc
 ## Integración de eventos #17
 
 La topología/versiones se leen del recurso generado desde [el contrato común y su guía de operación](../../infrastructure/rabbitmq/README.md). La verificación conjunta de reinicio tras commit sin ack, fallidos observables y replay dirigido se ejecuta desde `backend/infrastructure/rabbitmq/scripts/verify.ps1`. Las cabeceras antiguas de reintento se conservan junto con el diagnóstico uniforme de #17.
+
+## Estadísticas avanzadas T20
+
+El caso de uso `AnalyticsService` consulta por dueño un único snapshot de fechas programadas/ejecutadas; no modifica proyecciones, rachas o outbox. La API `/api/progression/analytics` ofrece filtros de 1–366 días, ejercicio por catalogId o nombre histórico, agrupación semanal/mensual, historial paginado y comparación anterior. Mantiene separadas las unidades con/sin carga y distingue null de un cero registrado.
+
+Aplicar V003 con la cuenta de migración antes de arrancar el contenedor actualizado. Reconstruir también Entrenamientos (detalle de ejercicios en eventos de planificación), Gateway y Flutter. No hay nuevos secretos o bindings. [Contrato completo](../../../docs/contracts/ADVANCED_STATISTICS.md).
+
+Si el entorno de compilación requiere certificados públicos de su red, el verificador admite `-PipCaFile <archivo.pem>` y lo transmite como secreto BuildKit al Dockerfile existente. La verificación TLS se conserva y ese archivo no se añade a la imagen.

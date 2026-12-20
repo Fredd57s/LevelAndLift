@@ -66,7 +66,7 @@ public class GatewayApplication {
                 "/api/quests/{questId}/exercises/{exerciseId}").uri(config.target(config.training())))
             .route("stats", r -> r.method("GET").and().path("/api/player/stats", "/api/player/achievements").uri(config.target(config.gamification())))
             .route("recover", r -> r.method("POST").and().path("/api/player/recover").uri(config.target(config.gamification())))
-            .route("progress", r -> r.method("GET").and().path("/api/progression").uri(config.target(config.progress())))
+            .route("progress", r -> r.method("GET").and().path("/api/progression", "/api/progression/analytics").uri(config.target(config.progress())))
             .route("recommendation", r -> r.method("POST").and().path("/api/progression/recommendation")
                 .metadata("response-timeout", 32000).uri(config.target(config.ai())))
             .route("chat", r -> r.method("POST").and().path("/api/ai/chat")

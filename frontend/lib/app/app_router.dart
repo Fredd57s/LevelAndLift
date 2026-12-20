@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../features/advanced_statistics/presentation/statistics_screen.dart';
 import '../features/achievements/presentation/achievements_screen.dart';
 import '../features/athlete_profile/presentation/sports_profile_screen.dart';
 
@@ -45,6 +46,7 @@ class AppRouter {
       '/' || AppRoutes.login => const LoginScreen(),
       AppRoutes.home => const HomeScreen(),
       AppRoutes.quests => const QuestsScreen(),
+      AppRoutes.advancedStatistics => const StatisticsScreen(),
       AppRoutes.progress => const ProgressScreen(),
       AppRoutes.athlete => const AthleteScreen(),
       AppRoutes.achievements => const AchievementsScreen(),

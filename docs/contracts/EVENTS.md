@@ -85,3 +85,5 @@ El [contrato de Notificaciones](NOTIFICATIONS.md) define las claves de bandeja, 
 La [topología y guía de operación](../../backend/infrastructure/rabbitmq/README.md) centraliza rutas/versiones y documenta diagnósticos, reintentos, inspección y replay dirigido. Los tres consumidores utilizan recursos locales generados desde topology.json y ejecutan el mismo corpus de validación. Se conservan las colas existentes y las claves de inbox/negocio; el acuse sucede tras commit o transferencia confirmada.
 
 T19 utiliza los eventos existentes de pausa/reanudación para verificar el regreso deportivo. Las reglas y el tratamiento de eventos desordenados están en [ACHIEVEMENTS.md](ACHIEVEMENTS.md). No se añade un evento de desbloqueo ni una recompensa extra en esta issue.
+
+T20 añade `exercises` (snapshot con catalogId cuando existe, resultados y targetSets) a scheduled/rescheduled/cancelled de T03. Es un campo adicional del sobre v1 existente para conservar la pertenencia del ejercicio antes del cierre. No añade tipos, bindings ni destinatarios.

@@ -1,6 +1,7 @@
 param(
     [string]$MavenCommand,
     [string]$PythonCommand = 'python',
+    [string]$PipCaFile,
     [switch]$SkipImage,
     [string]$RabbitImage = 'rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5'
 )
@@ -45,6 +46,7 @@ try {
     & $PythonCommand -m venv target/verify-venv; Assert-Exit 'Python venv'
     $python=Join-Path $serviceRoot 'target/verify-venv/Scripts/python.exe'
     & $python -m pip install --disable-pip-version-check -r requirements.txt; Assert-Exit 'Python dependencies'
+    & $python -m compileall -q progress tests; Assert-Exit 'Python syntax'
     & $python -m unittest discover -s tests -p 'test_*.py' -v; Assert-Exit 'Unit tests'
     & docker network create --label "level.progress15-test=$nonce" $network | Out-Null; Assert-Exit 'Test network'; $networkCreated=$true
     $pgPort=Free-Port
@@ -53,7 +55,7 @@ try {
     $rabbitPort=Free-Port
     $containers+=$rabbit
     & docker run -d --name $rabbit --label "level.progress15-test=$nonce" --network $network -p "127.0.0.1:${rabbitPort}:5672" -e RABBITMQ_DEFAULT_USER=progress15 -e "RABBITMQ_DEFAULT_PASS=$password" -e RABBITMQ_DEFAULT_VHOST=levelandlift $RabbitImage | Out-Null; Assert-Exit 'Test RabbitMQ'
-    Wait-Container $pg @('pg_isready','-U','progress15','-d','progress15_test')
+    Wait-Container $pg @('pg_isready','-h','127.0.0.1','-U','progress15','-d','progress15_test')
     Wait-Container $rabbit @('rabbitmq-diagnostics','-q','check_port_listener','5672')
     foreach ($db in @('auth15_test','game15_test')) {
         & docker exec $pg psql -v ON_ERROR_STOP=1 -U progress15 -d progress15_test -c "CREATE DATABASE $db;" | Out-Null; Assert-Exit 'Separate test database'
@@ -100,7 +102,12 @@ try {
     & docker compose --project-directory $repoRoot --env-file (Join-Path $repoRoot '.env.example') --profile progress --profile auth --profile gamification config --quiet; Assert-Exit 'Compose contract'
     & $python -m progress migrate; Assert-Exit 'One-shot migration CLI'
     if (-not $SkipImage) {
-        & docker build --label "level.progress15-test=$nonce" -t $image $serviceRoot; Assert-Exit 'Progress Dockerfile'
+        $buildTrustArgs = @()
+        if ($PipCaFile) {
+            $publicCaPath = (Resolve-Path -LiteralPath $PipCaFile).Path
+            $buildTrustArgs = @('--secret', "id=pip_ca,src=$publicCaPath")
+        }
+        & docker build @buildTrustArgs --label "level.progress15-test=$nonce" -t $image $serviceRoot; Assert-Exit 'Progress Dockerfile'
         "CREATE ROLE progress15_runtime LOGIN PASSWORD '$password'; GRANT CONNECT ON DATABASE progress15_test TO progress15_runtime; GRANT USAGE ON SCHEMA public TO progress15_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO progress15_runtime;" | & docker exec -i $pg psql -v ON_ERROR_STOP=1 -U progress15 -d progress15_test | Out-Null; Assert-Exit 'Restricted runtime role'
         $containers+=$appContainer
         & docker run -d --name $appContainer --label "level.progress15-test=$nonce" --network $network -p '127.0.0.1::8084' -e "PROGRESS_DATABASE_URL=postgresql://progress15_runtime:${password}@${pg}:5432/progress15_test" -e PROGRESS_RUN_MIGRATIONS=false -e "PROGRESS_INTERNAL_TOKEN=$secret" -e "RABBITMQ_HOST=$rabbit" -e RABBITMQ_USER=progress15 -e "RABBITMQ_PASSWORD=$password" -e RABBITMQ_VHOST=levelandlift -e PROGRESS_DAILY_ENABLED=false $image | Out-Null; Assert-Exit 'Progress container'

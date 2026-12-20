@@ -212,6 +212,11 @@ class TrainingTest {
         var sessions = call(200, "POST", "/api/planning/schedule", plan, "alice");
         assertEquals(sessions, call(200, "POST", "/api/planning/schedule", plan, "alice"));
         assertEquals(target.get("catalogId"), sessions.at("/0/exercises/0/catalogId").asString());
+        var plannedEvent = json.readTree(db.queryForObject("select payload from training_outbox where event_type='training.scheduled' order by occurred_at limit 1", String.class));
+        assertEquals(target.get("catalogId"), plannedEvent.at("/data/exercises/0/catalogId").asString());
+        assertEquals(0, plannedEvent.at("/data/exercises/0/sets").asInt());
+        assertEquals(2, plannedEvent.at("/data/exercises/0/targetSets").asInt());
+
         assertEquals(target.get("catalogId"), sessions.at("/1/exercises/0/catalogId").asString());
         assertNotEquals(sessions.at("/0/exercises/0/id"), sessions.at("/1/exercises/0/id"));
         assertEquals("Curl de bíceps", sessions.at("/0/exercises/0/name").asString());

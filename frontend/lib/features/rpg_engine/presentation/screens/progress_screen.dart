@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/widgets/custom_nav_bar.dart';
+import '../../../../core/navigation/app_routes.dart';
 import '../../../../core/widgets/lift_theme.dart';
 import '../../data/progression_repository.dart';
 import '../providers/progression_provider.dart';
@@ -237,6 +238,17 @@ class _ProgressScreenState extends State<ProgressScreen> {
                         if (loading) ...[
                           const LinearProgressIndicator(),
                           const SizedBox(height: 12),
+                        ],
+                        if (!_showInbox) ...[
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.advancedStatistics,
+                            ),
+                            icon: const Icon(Icons.query_stats),
+                            label: const Text('Estadísticas avanzadas'),
+                          ),
+                          const SizedBox(height: 14),
                         ],
                         if (_showInbox) ..._inbox() else ..._summary(),
                       ],
