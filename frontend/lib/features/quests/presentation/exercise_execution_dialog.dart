@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 class ExerciseExecutionDialog extends StatefulWidget {
   final Map<String, dynamic> exercise;
   final Future<void> Function(Map<String, dynamic>) save;
+  final Future<Map<String, dynamic>> Function()? readSaved;
   const ExerciseExecutionDialog({
     super.key,
     required this.exercise,
     required this.save,
+    this.readSaved,
   });
   @override
   State<ExerciseExecutionDialog> createState() =>
@@ -25,6 +27,8 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
     text: '${widget.exercise['completedWeightKg'] ?? 0}',
   );
   bool _saving = false;
+  bool _checking = false;
+  String? _savedMessage;
   String? _error;
   @override
   void dispose() {
@@ -39,6 +43,7 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
     setState(() {
       _saving = true;
       _error = null;
+      _savedMessage = null;
     });
     try {
       await widget.save({
@@ -51,6 +56,31 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
       if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _checkSaved() async {
+    setState(() {
+      _checking = true;
+      _savedMessage = null;
+    });
+    try {
+      final saved = await widget.readSaved!();
+      if (mounted) {
+        setState(
+          () => _savedMessage =
+              'Guardado: ${saved['completedSets']} × ${saved['completedReps']} · ${saved['completedWeightKg']} kg',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _savedMessage =
+              'No se pudo consultar el registro. Intenta nuevamente.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -114,17 +144,23 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
                     style: const TextStyle(color: Colors.red),
                   ),
                 ),
+              if (_savedMessage != null) Text(_savedMessage!),
             ],
           ),
         ),
       ),
       actions: [
+        if (_error != null && widget.readSaved != null)
+          TextButton(
+            onPressed: _checking || _saving ? null : _checkSaved,
+            child: Text(_checking ? 'Consultando…' : 'Consultar guardado'),
+          ),
         TextButton(
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: _saving ? null : _save,
+          onPressed: _saving || _checking ? null : _save,
           child: Text(_saving ? 'Guardando…' : 'Guardar'),
         ),
       ],

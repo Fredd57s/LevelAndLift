@@ -105,7 +105,9 @@ Ejemplo de sesión devuelta en el listado. Los campos de calendario y finalizaci
 }
 ```
 
-Estados válidos: PENDING, IN_PROGRESS, PARTIAL, FAILED, COMPLETED, PAUSED y CANCELLED. El PUT sustituye los valores realizados, por ejemplo `{"sets":3,"reps":10,"weightKg":20}`. Cerrar exige al menos 80 % de ejercicios cumplidos. La versión base cuenta series. #3 y #9 deben acordar el cambio a series y repeticiones y la validación de sesiones futuras antes de modificar ambos extremos.
+Estados válidos: PENDING, IN_PROGRESS, PARTIAL, FAILED, COMPLETED, PAUSED y CANCELLED. El PUT sustituye los valores realizados, por ejemplo `{"sets":3,"reps":10,"weightKg":20}`. Entrenamientos bloquea el registro y el cierre en sesiones futuras, pausadas, canceladas o completadas. Cerrar exige al menos 80 % de ejercicios con sus series objetivo alcanzadas. Flutter usa la misma regla y la fecha de America/Guayaquil para habilitar los controles.
+
+Tras una respuesta incierta, Misiones permite consultar los ejercicios y sesiones guardados mediante `GET /api/quests`. La consulta conserva los datos que el atleta estaba editando. Un reintento de planificación conserva la clave cuando el contenido de la solicitud sigue igual.
 
 Al cerrar, aceptar el cuerpo legado con userId e isPersonalRecord, pero obtener la identidad de la sesión y calcular el récord en el servidor. El monolito devuelve texto en éxito y algunos errores. En el destino, conservar 200 al confirmar la misión y usar un mensaje que distinga recompensas pendientes. Ver [eventos](EVENTS.md).
 
