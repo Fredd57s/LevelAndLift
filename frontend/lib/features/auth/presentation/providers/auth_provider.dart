@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/auth_repository.dart';
 import '../../domain/user_entity.dart';
+import '../../../../core/network/api_session.dart';
 
 class AuthProvider extends ChangeNotifier {
   final AuthRepository _repository = AuthRepository();
@@ -9,6 +10,12 @@ class AuthProvider extends ChangeNotifier {
   UserEntity? currentUser;
   bool isLoading = false;
   String? errorMessage;
+
+  void clearExpiredSession() {
+    ApiSession.clear();
+    currentUser = null;
+    notifyListeners();
+  }
 
   Future<void> logout() async {
     try {

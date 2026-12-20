@@ -32,7 +32,10 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
-| POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
+| POST /api/ai/chat | ai-service | messages, conversationId opcional | 200 answer y conversationId |
+| GET /api/ai/conversations | ai-service | limit y offset opcionales | 200 lista del atleta |
+| GET /api/ai/conversations/{id} | ai-service | Sin cuerpo | 200 conversación con mensajes |
+| DELETE /api/ai/conversations/{id} | ai-service | Sin cuerpo | 204 conversación borrada |
 | POST /api/ai/routine-draft | ai-service | goal, weekdays y equipment opcionales | 200 borrador |
 | GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
 | PUT /api/notifications/{id}/read | notification-service | Sin cuerpo | 204 |

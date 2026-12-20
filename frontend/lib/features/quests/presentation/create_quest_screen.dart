@@ -14,11 +14,13 @@ import 'routine_templates_screen.dart';
 class CreateQuestScreen extends StatefulWidget {
   final Map<String, dynamic>? initialQuest;
   final Map<String, dynamic>? initialTemplate;
+  final Map<String, dynamic>? initialDraft;
   final TrainingRepository? repository;
   const CreateQuestScreen({
     super.key,
     this.initialQuest,
     this.initialTemplate,
+    this.initialDraft,
     this.repository,
   });
   @override
@@ -78,6 +80,8 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
       _loadTargets(q);
     } else if (widget.initialTemplate case final template?) {
       _loadTargets(template);
+    } else if (widget.initialDraft case final draft?) {
+      _applyDraft(draft, rendered: false);
     }
   }
 
@@ -194,6 +198,10 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
       ),
     );
     if (!mounted || draft == null) return;
+    setState(() => _applyDraft(draft, rendered: true));
+  }
+
+  void _applyDraft(Map<String, dynamic> draft, {required bool rendered}) {
     final days = (draft['weekdays'] as List).cast<int>();
     final today = trainingToday();
     final suggestedDates =
@@ -204,23 +212,21 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             )
             .toList()
           ..sort();
-    setState(() {
-      _loadTargets(draft, rendered: true);
-      _activeTemplate = null;
-      _aiDraft = true;
-      _mode = 1;
-      _date = suggestedDates.first;
-      _end = DateUtils.addDaysToDate(_date, 27);
-      _dates
-        ..clear()
-        ..addAll(
-          suggestedDates.map((date) => date.toIso8601String().substring(0, 10)),
-        );
-      _weekdays
-        ..clear()
-        ..addAll(days);
-      _dirty = true;
-    });
+    _loadTargets(draft, rendered: rendered);
+    _activeTemplate = null;
+    _aiDraft = true;
+    _mode = 1;
+    _date = suggestedDates.first;
+    _end = DateUtils.addDaysToDate(_date, 27);
+    _dates
+      ..clear()
+      ..addAll(
+        suggestedDates.map((date) => date.toIso8601String().substring(0, 10)),
+      );
+    _weekdays
+      ..clear()
+      ..addAll(days);
+    _dirty = true;
   }
 
   Future<void> _requestBack() async {
