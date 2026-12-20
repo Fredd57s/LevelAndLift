@@ -67,6 +67,7 @@ class Exercise:
     reps: int
     weight_kg: float
     eligible: bool = True
+    catalog_id: str | None = None
 
     @classmethod
     def parse(cls, value: dict, partial=False):
@@ -90,11 +91,16 @@ class Exercise:
             raise Failure(400, "Cierre parcial requiere elegibilidad por ejercicio")
         else:
             eligible = sets > 0
-        return cls(name.strip().lower(), sets, reps, float(weight), eligible)
+        catalog_id = value.get("catalogId")
+        return cls(name.strip().lower(), sets, reps, float(weight), eligible,
+                   uid(catalog_id) if catalog_id is not None else None)
 
     def wire(self):
-        return {"name": self.name, "sets": self.sets, "reps": self.reps,
-                "weightKg": self.weight_kg, "eligibleForRecord": self.eligible}
+        result = {"name": self.name, "sets": self.sets, "reps": self.reps,
+                  "weightKg": self.weight_kg, "eligibleForRecord": self.eligible}
+        if self.catalog_id is not None:
+            result["catalogId"] = self.catalog_id
+        return result
 
     @property
     def metric(self):

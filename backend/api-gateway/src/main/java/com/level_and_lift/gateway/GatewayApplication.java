@@ -77,6 +77,7 @@ public class GatewayApplication {
             .route("read", r -> r.method("PUT").and().path("/api/notifications/{id}/read")
                 .uri(config.target(config.notification())));
         if (config.mode() == Mode.SERVICES) {
+            routes.route("exercise-catalog", r -> r.method("GET").and().path("/api/exercises").uri(config.training()));
             routes.route("ai-conversations", r -> r.method("GET").and()
                 .path("/api/ai/conversations", "/api/ai/conversations/{id}").uri(config.ai()));
             routes.route("ai-delete-conversation", r -> r.method("DELETE").and()

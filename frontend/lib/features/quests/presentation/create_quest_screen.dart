@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/network/training_api.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
 import '../data/training_repository.dart';
+import 'exercise_catalog_screen.dart';
 
 class CreateQuestScreen extends StatefulWidget {
   final Map<String, dynamic>? initialQuest;
@@ -15,6 +16,7 @@ class CreateQuestScreen extends StatefulWidget {
 }
 
 class _Target {
+  String? catalogId;
   final name = TextEditingController();
   final sets = TextEditingController(text: '3');
   final reps = TextEditingController(text: '10');
@@ -66,6 +68,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
       _targets.clear();
       for (final e in q['exercises'] as List) {
         final t = _Target();
+        t.catalogId = e['catalogId'] as String?;
         t.name.text = e['name'] as String;
         t.sets.text = '${e['targetSets']}';
         t.reps.text = '${e['targetReps']}';
@@ -111,6 +114,21 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     if (!_dirty) setState(() => _dirty = true);
   }
 
+  Future<void> _selectExercise(_Target target) async {
+    final exercise = await Navigator.push<ExerciseCatalogItem>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExerciseCatalogScreen(repository: _repository),
+      ),
+    );
+    if (!mounted || exercise == null) return;
+    setState(() {
+      target.catalogId = exercise.id;
+      target.name.text = exercise.name;
+      _dirty = true;
+    });
+  }
+
   Future<void> _requestBack() async {
     if (!await _confirmLeave() || !mounted) return;
     setState(() => _dirty = false);
@@ -131,6 +149,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             .map(
               (t) => {
                 'name': t.name.text.trim(),
+                'catalogId': ?t.catalogId,
                 'sets': int.parse(t.sets.text),
                 'reps': int.parse(t.reps.text),
                 'weightKg': double.parse(t.weight.text.replaceAll(',', '.')),
@@ -397,9 +416,28 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Ejercicio',
                           ),
+                          onChanged: (_) {
+                            if (t.catalogId != null) {
+                              setState(() => t.catalogId = null);
+                            }
+                          },
                           validator: (v) => v == null || v.trim().isEmpty
                               ? 'Introduce un ejercicio'
                               : null,
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _hasExecution || _saving
+                                ? null
+                                : () => _selectExercise(t),
+                            icon: const Icon(Icons.search),
+                            label: Text(
+                              t.catalogId == null
+                                  ? 'Buscar en el catálogo'
+                                  : 'Cambiar ejercicio del catálogo',
+                            ),
+                          ),
                         ),
                         TextFormField(
                           controller: t.sets,

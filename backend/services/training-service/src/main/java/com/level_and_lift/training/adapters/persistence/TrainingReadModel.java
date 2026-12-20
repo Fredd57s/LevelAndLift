@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import com.level_and_lift.training.core.routine_planner.RoutineStatus;
+import com.level_and_lift.training.core.routine_planner.Exercise;
 
 @Component
 public class TrainingReadModel {
@@ -39,10 +40,18 @@ public class TrainingReadModel {
         result.put("title", quest.getTitle());
         result.put("completedAt", quest.getCompletedAt());
         result.put("completionRate", quest.calculateCompletionRate());
-        result.put("exercises", quest.getExercises().stream().map(e -> Map.of(
-            "name", e.getName(), "sets", e.getCompletedSets(), "reps", e.getCompletedReps(),
-            "weightKg", e.getCompletedWeightKg(), "targetSets", e.getTargetSets()
-        )).toList());
+        result.put("exercises", quest.getExercises().stream().map(TrainingReadModel::exerciseSnapshot).toList());
+        return result;
+    }
+
+    static Map<String, Object> exerciseSnapshot(Exercise exercise) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("name", exercise.getName());
+        result.put("sets", exercise.getCompletedSets());
+        result.put("reps", exercise.getCompletedReps());
+        result.put("weightKg", exercise.getCompletedWeightKg());
+        result.put("targetSets", exercise.getTargetSets());
+        if (exercise.getCatalogId() != null) result.put("catalogId", exercise.getCatalogId());
         return result;
     }
 

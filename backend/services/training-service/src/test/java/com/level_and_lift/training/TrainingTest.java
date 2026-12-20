@@ -182,7 +182,11 @@ class TrainingTest {
             insert into routine_quests(id,owner_id,name,base_xp,status,scheduled_date,completed_at)
             values ('old','alice','Legacy',1000,'COMPLETED',?,current_timestamp)
             """,today.minusDays(1));
-        db.update("insert into quest_exercises values ('old',0,'legacy-ex','Press',2,8,10,2,8,10)");
+        db.update("""
+            insert into quest_exercises(quest_id,exercise_order,exercise_id,exercise_name,target_sets,target_reps,
+                target_weight_kg,completed_sets,completed_reps,completed_weight_kg)
+            values ('old',0,'legacy-ex','Press',2,8,10,2,8,10)
+            """);
         call(200,"POST","/api/planning/pause","{\"end\":null,\"reason\":\"HEALTH\"}","alice");
         var future=create(1,today.plusDays(10),201);
         assertEquals("PAUSED",future.get("status").asString());
@@ -190,7 +194,47 @@ class TrainingTest {
         var rows=call(200,"GET","/api/quests","","alice");
         assertEquals("old",rows.at("/0/questId").asString());
         assertEquals("legacy-ex",rows.at("/0/exercises/0/id").asString());
+        assertTrue(rows.at("/0/exercises/0/catalogId").isNull());
+        assertEquals(10,rows.at("/0/exercises/0/completedWeightKg").asInt());
         assertEquals("COMPLETED",rows.at("/0/status").asString());
         assertEquals("PENDING",rows.at("/1/status").asString());
+    }
+
+    @Test void catalogSearchAndPlanningKeepSeparateStableAndExecutionIds() throws Exception {
+        String url = "/api/exercises?q=biceps&muscleGroup=ARMS&equipment=DUMBBELLS&type=STRENGTH";
+        call(401, "GET", url, "", "invalid");
+        var options = call(200, "GET", url, "", "alice");
+        assertEquals(1, options.size());
+        assertEquals("Curl de bíceps", options.at("/0/name").asString());
+        var target = Map.of("catalogId", options.at("/0/id").asString(), "sets", 2, "reps", 8, "weightKg", 10);
+        var plan = json.writeValueAsString(Map.of("requestKey", "catalog", "title", "Brazos",
+            "dates", List.of(today, today.plusDays(1)), "exercises", List.of(target)));
+        var sessions = call(200, "POST", "/api/planning/schedule", plan, "alice");
+        assertEquals(sessions, call(200, "POST", "/api/planning/schedule", plan, "alice"));
+        assertEquals(target.get("catalogId"), sessions.at("/0/exercises/0/catalogId").asString());
+        assertEquals(target.get("catalogId"), sessions.at("/1/exercises/0/catalogId").asString());
+        assertNotEquals(sessions.at("/0/exercises/0/id"), sessions.at("/1/exercises/0/id"));
+        assertEquals("Curl de bíceps", sessions.at("/0/exercises/0/name").asString());
+        var copy = json.writeValueAsString(Map.of("requestKey", "catalog-copy", "sourceWeek", today, "weeks", 1));
+        assertEquals(target.get("catalogId"), call(200, "POST", "/api/planning/copy-week", copy, "alice")
+            .at("/0/exercises/0/catalogId").asString());
+        record(sessions.get(0), 0, "alice", 204);
+        close(sessions.get(0), 200);
+        var event = json.readTree(db.queryForObject(
+            "select payload from training_outbox where event_type='training.completed'", String.class));
+        assertEquals(target.get("catalogId"), event.at("/data/exercises/0/catalogId").asString());
+    }
+
+    @Test void personalExercisesAreReusableAndPrivate() throws Exception {
+        String first = "{\"title\":\"Prueba\",\"exercises\":[" + exercise.replace("Press", "Curl propio T06") + "]}";
+        var original = call(201, "POST", "/api/quests", first, "alice");
+        String id = original.at("/exercises/0/catalogId").asString();
+        var again = call(201, "POST", "/api/quests", first.replace("Curl propio T06", "CURL PROPIO T06"), "alice");
+        assertEquals(id, again.at("/exercises/0/catalogId").asString());
+        String url = "/api/exercises?q=propio+t06";
+        assertTrue(call(200, "GET", url, "", "alice").at("/0/custom").asBoolean());
+        assertEquals(0, call(200, "GET", url, "", "bob").size());
+        String selected = first.replace("\"name\":\"Curl propio T06\"", "\"catalogId\":\"" + id + "\"");
+        call(404, "POST", "/api/quests", selected, "bob");
     }
 }

@@ -189,5 +189,12 @@ class Context:
             measures = {key: exercise[key] for key in fields
                         if type(exercise.get(key)) in (int, float)
                         and 0 <= exercise[key] <= 2000 and math.isfinite(exercise[key])}
-            values.append({"name": exercise["name"][:120], **measures})
+            item = {"name": exercise["name"][:120], **measures}
+            catalog_id = exercise.get("catalogId")
+            if isinstance(catalog_id, str) and len(catalog_id) == 36:
+                try:
+                    item["catalogId"] = str(UUID(catalog_id))
+                except ValueError:
+                    pass
+            values.append(item)
         return {"exercises": values}

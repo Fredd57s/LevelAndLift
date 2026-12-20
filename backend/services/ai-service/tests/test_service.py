@@ -16,6 +16,7 @@ from ai_service.main import MODEL, app
 ALICE = UUID("099ee54d-e1ea-4e61-a20a-fe4b80a99101")
 BOB = UUID("099ee54d-e1ea-4e61-a20a-fe4b80a99102")
 ALICE_QUEST = "first-quest"
+CATALOG_EXERCISE = "d3439c8f-6f4b-4640-8b1d-240779690011"
 CHAT = {"messages": [{"role": "user", "content": "¿Cómo organizo tres días?"}]}
 
 
@@ -69,7 +70,8 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json=[
                     {"questId": ALICE_QUEST, "ownerId": str(ALICE), "status": "COMPLETED",
                      "title": "No compartir", "exercises": [{"name": "Press", "targetSets": 3,
-                                                            "completedSets": 3, "privateNotes": "privado"}]},
+                                                            "completedSets": 3, "catalogId": CATALOG_EXERCISE,
+                                                            "privateNotes": "privado"}]},
                     {"questId": "other", "ownerId": str(BOB), "status": "COMPLETED",
                      "exercises": [{"name": "Ejercicio de Bob"}]},
                 ])
@@ -142,6 +144,7 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.generated), 11)
         context = self.generated[-1]["messages"][1]["content"]
         self.assertIn("completedSets", context)
+        self.assertIn(CATALOG_EXERCISE, context)
         self.assertNotIn("privado", context)
         self.assertNotIn("Ejercicio de Bob", context)
         self.assertNotIn(str(ALICE), context)

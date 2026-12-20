@@ -20,11 +20,11 @@ public class TrainingTransactions implements TrainingPlanningUseCase,Missions {
     private final Clock clock;
 
     public TrainingTransactions(RoutineQuestRepositoryPort quests,PlanningRepositoryPort plans,
-                                TrainingEvents events,Rewards rewards,Clock clock) {
+                                TrainingEvents events,Rewards rewards,Clock clock,ExerciseCatalogPort catalog) {
         this.quests=quests;
         this.rewards=rewards;
         this.clock=clock;
-        planning=new TrainingPlanningService(quests,plans,clock,events);
+        planning=new TrainingPlanningService(quests,plans,clock,events,catalog);
         missions=new MissionService(quests,events,clock);
     }
 
