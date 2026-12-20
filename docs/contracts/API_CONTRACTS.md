@@ -14,6 +14,11 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | GET /api/athlete/profile | training-service | Dueño desde Bearer | 200 perfil y versión |
 | PUT /api/athlete/profile | training-service | Campos opcionales, sharedFields y version | 200 perfil; 409 versión obsoleta |
 | GET /api/exercises | training-service | q, muscleGroup, equipment, type opcionales | 200 catálogo visible |
+| GET /api/routine-templates | training-service | Sin cuerpo | 200 plantillas del atleta |
+| POST /api/routine-templates | training-service | title y exercises, o sourceQuestId con title opcional | 201 plantilla |
+| GET /api/routine-templates/{id} | training-service | Sin cuerpo | 200 plantilla |
+| PUT /api/routine-templates/{id} | training-service | title, exercises, version | 200 plantilla revisada |
+| POST /api/routine-templates/{id}/schedule | training-service | requestKey, version, fechas o recurrencia | 200 sesiones |
 | GET /api/quests | training-service | Sin cuerpo | 200 lista de sesiones |
 | POST /api/quests | training-service | title, exercises, scheduledDate | 201 sesión |
 | PUT /api/quests/{questId}/exercises/{exerciseId} | training-service | sets, reps, weightKg | 204 |
@@ -34,7 +39,7 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | GET /api/notifications/preferences | notification-service | Sin cuerpo | 200 preferencias |
 | PUT /api/notifications/preferences | notification-service | Preferencias completas | 200 preferencias |
 
-Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de plantillas y borradores con su consumidor en el PR de cada funcionalidad.
+Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de borradores con su consumidor en el PR de cada funcionalidad.
 
 ## Catálogo de ejercicios
 
@@ -43,6 +48,14 @@ Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de plantilla
 En el cuerpo de planificación, un ejercicio del catálogo se envía como `{"catalogId":"d3439c8f-6f4b-4640-8b1d-240779690011","sets":3,"reps":10,"weightKg":8}`. El servicio valida que la entrada sea visible y copia su nombre en la sesión. Si llega un nombre y se omite `catalogId`, el servicio registra o reutiliza ese ejercicio personalizado dentro de la misma transacción. Sus filtros inicialmente tienen el valor `UNSPECIFIED`.
 
 Cada ejercicio de una misión conserva `id` para registrar la ejecución y expone `catalogId` para identificar el mismo movimiento en distintas sesiones. Los históricos mantienen sus datos y pueden tener `catalogId: null`. El campo también viaja cuando existe en `training.completed` y la lectura interna de proyección.
+
+## Plantillas de rutinas
+
+Una plantilla contiene `id`, `title`, `exercises` y `version`. Guarda solo los objetivos y las referencias de catálogo, con el mismo formato de objetivos que el planificador. Al crear desde `sourceQuestId`, Entrenamientos copia los objetivos de la misión del atleta. Las plantillas y las misiones ajenas devuelven 404.
+
+Para programar, enviar `{"requestKey":"plantilla-enero-1","version":1,"dates":["2027-01-04","2027-01-06"]}` a `/api/routine-templates/{id}/schedule`. También admite los campos de recurrencia del planificador. Cada sesión recibe sus propios ejercicios y registros de ejecución. Una edición de la plantilla incrementa su versión y las sesiones ya creadas conservan sus objetivos.
+
+La edición y una nueva programación con una versión obsoleta devuelven 409. Repetir una programación exitosa con la misma clave, plantilla, versión y fechas devuelve las mismas sesiones, incluso si la plantilla se editó después. Cambiar la carga útil con la misma clave devuelve 409.
 
 ## Planificación y ejecución
 

@@ -6,11 +6,18 @@ import '../../../core/network/training_api.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
 import '../data/training_repository.dart';
 import 'exercise_catalog_screen.dart';
+import 'routine_templates_screen.dart';
 
 class CreateQuestScreen extends StatefulWidget {
   final Map<String, dynamic>? initialQuest;
+  final Map<String, dynamic>? initialTemplate;
   final TrainingRepository? repository;
-  const CreateQuestScreen({super.key, this.initialQuest, this.repository});
+  const CreateQuestScreen({
+    super.key,
+    this.initialQuest,
+    this.initialTemplate,
+    this.repository,
+  });
   @override
   State<CreateQuestScreen> createState() => _CreateQuestScreenState();
 }
@@ -44,7 +51,10 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
   bool _futureSeries = false;
   String _requestKey = newRequestKey();
   String? _lastPayload;
+  Map<String, dynamic>? _activeTemplate;
   bool get _editing => widget.initialQuest != null;
+  bool get _templateEditor => widget.initialTemplate != null;
+  bool get _canSelectTemplate => !_editing && !_templateEditor;
   bool get _hasExecution =>
       ((widget.initialQuest?['exercises'] as List?) ?? []).any(
         (e) =>
@@ -60,21 +70,37 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     super.initState();
     final q = widget.initialQuest;
     if (q != null) {
-      _title.text = q['title'] as String;
       _date = DateTime.parse(q['scheduledDate'] as String);
-      for (final t in _targets) {
-        t.dispose();
+      _loadTargets(q);
+    } else if (widget.initialTemplate case final template?) {
+      _loadTargets(template);
+    }
+  }
+
+  void _loadTargets(Map<String, dynamic> source, {bool rendered = false}) {
+    final old = _targets.toList();
+    _title.text = source['title'] as String;
+    _targets.clear();
+    for (final exercise in source['exercises'] as List) {
+      final target = _Target();
+      target.catalogId = exercise['catalogId'] as String?;
+      target.name.text = exercise['name'] as String;
+      target.sets.text = '${exercise['targetSets'] ?? exercise['sets']}';
+      target.reps.text = '${exercise['targetReps'] ?? exercise['reps']}';
+      target.weight.text =
+          '${exercise['targetWeightKg'] ?? exercise['weightKg']}';
+      _targets.add(target);
+    }
+    void disposeOld() {
+      for (final target in old) {
+        target.dispose();
       }
-      _targets.clear();
-      for (final e in q['exercises'] as List) {
-        final t = _Target();
-        t.catalogId = e['catalogId'] as String?;
-        t.name.text = e['name'] as String;
-        t.sets.text = '${e['targetSets']}';
-        t.reps.text = '${e['targetReps']}';
-        t.weight.text = '${e['targetWeightKg']}';
-        _targets.add(t);
-      }
+    }
+
+    if (rendered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => disposeOld());
+    } else {
+      disposeOld();
     }
   }
 
@@ -94,7 +120,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('¿Salir sin guardar?'),
-            content: const Text('Los cambios de esta misión se perderán.'),
+            content: const Text('Los cambios del formulario se perderán.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
@@ -129,6 +155,32 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     });
   }
 
+  Future<void> _selectTemplate() async {
+    final template = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RoutineTemplatesScreen(
+          repository: _repository,
+          edit: (context, template) => Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CreateQuestScreen(
+                repository: _repository,
+                initialTemplate: template,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || template == null) return;
+    setState(() {
+      _loadTargets(template, rendered: true);
+      _activeTemplate = template;
+      _dirty = true;
+    });
+  }
+
   Future<void> _requestBack() async {
     if (!await _confirmLeave() || !mounted) return;
     setState(() => _dirty = false);
@@ -136,7 +188,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     if (mounted) Navigator.pop(context);
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool asTemplate = false}) async {
     if (!_form.currentState!.validate()) return;
     setState(() {
       _saving = true;
@@ -158,7 +210,21 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             .toList(),
       };
       final date = _date.toIso8601String().substring(0, 10);
-      if (_editing) {
+      if (_templateEditor) {
+        body['version'] = widget.initialTemplate!['version'];
+        await _repository.editTemplate(
+          widget.initialTemplate!['id'] as String,
+          body,
+        );
+      } else if (asTemplate) {
+        await _repository.createTemplate(body);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Plantilla guardada')));
+        }
+        return;
+      } else if (_editing) {
         body.addAll({
           'questId': widget.initialQuest!['questId'],
           'date': date,
@@ -181,13 +247,23 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
           }
           body['dates'] = _mode == 1 ? (_dates.toList()..sort()) : [date];
         }
-        final payload = jsonEncode(body);
+        final template = _activeTemplate;
+        if (template != null) {
+          body.remove('title');
+          body.remove('exercises');
+          body['version'] = template['version'];
+        }
+        final payload = jsonEncode([template?['id'], body]);
         if (_lastPayload != payload) {
           _requestKey = newRequestKey();
           _lastPayload = payload;
         }
         body['requestKey'] = _requestKey;
-        await _repository.schedule(body);
+        if (template == null) {
+          await _repository.schedule(body);
+        } else {
+          await _repository.scheduleTemplate(template['id'] as String, body);
+        }
       }
       if (mounted) {
         setState(() {
@@ -225,7 +301,13 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
         ),
       ),
       appBar: AppBar(
-        title: Text(_editing ? 'Editar sesión' : 'Nueva planificación'),
+        title: Text(
+          _templateEditor
+              ? 'Editar plantilla'
+              : _editing
+              ? 'Editar sesión'
+              : 'Nueva planificación',
+        ),
         leading: const BackButton(),
       ),
       body: Form(
@@ -234,8 +316,22 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (_canSelectTemplate)
+              TextButton.icon(
+                onPressed: _saving ? null : _selectTemplate,
+                icon: const Icon(Icons.bookmarks_outlined),
+                label: const Text('Usar plantilla'),
+              ),
+            if (_activeTemplate != null)
+              TextButton(
+                onPressed: _saving
+                    ? null
+                    : () => setState(() => _activeTemplate = null),
+                child: const Text('Personalizar esta copia'),
+              ),
             TextFormField(
               controller: _title,
+              readOnly: _activeTemplate != null,
               maxLength: 120,
               decoration: const InputDecoration(
                 labelText: 'Nombre de la rutina',
@@ -243,7 +339,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
               validator: (v) =>
                   v == null || v.trim().isEmpty ? 'Introduce un nombre' : null,
             ),
-            if (!_editing)
+            if (_canSelectTemplate)
               DropdownButtonFormField<int>(
                 initialValue: _mode,
                 decoration: const InputDecoration(labelText: 'Programación'),
@@ -259,44 +355,49 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                         _dirty = true;
                       }),
               ),
-            ListTile(
-              title: Text(
-                _mode == 2
-                    ? 'Fecha inicial'
-                    : _mode == 1
-                    ? 'Añadir fecha'
-                    : 'Fecha de entrenamiento',
+            if (!_templateEditor)
+              ListTile(
+                title: Text(
+                  _mode == 2
+                      ? 'Fecha inicial'
+                      : _mode == 1
+                      ? 'Añadir fecha'
+                      : 'Fecha de entrenamiento',
+                ),
+                subtitle: Text(_date.toIso8601String().substring(0, 10)),
+                trailing: const Icon(Icons.calendar_month),
+                onTap: _saving
+                    ? null
+                    : () async {
+                        final today = DateTime.now();
+                        final selected = await showDatePicker(
+                          context: context,
+                          initialDate: _date,
+                          firstDate: DateTime(
+                            today.year,
+                            today.month,
+                            today.day,
+                          ),
+                          lastDate: DateTime(
+                            today.year + 1,
+                            today.month,
+                            today.day,
+                          ),
+                        );
+                        if (selected != null && mounted) {
+                          setState(() {
+                            _date = selected;
+                            if (!_templateEditor && _mode == 1) {
+                              _dates.add(
+                                selected.toIso8601String().substring(0, 10),
+                              );
+                            }
+                            _dirty = true;
+                          });
+                        }
+                      },
               ),
-              subtitle: Text(_date.toIso8601String().substring(0, 10)),
-              trailing: const Icon(Icons.calendar_month),
-              onTap: _saving
-                  ? null
-                  : () async {
-                      final today = DateTime.now();
-                      final selected = await showDatePicker(
-                        context: context,
-                        initialDate: _date,
-                        firstDate: DateTime(today.year, today.month, today.day),
-                        lastDate: DateTime(
-                          today.year + 1,
-                          today.month,
-                          today.day,
-                        ),
-                      );
-                      if (selected != null && mounted) {
-                        setState(() {
-                          _date = selected;
-                          if (_mode == 1) {
-                            _dates.add(
-                              selected.toIso8601String().substring(0, 10),
-                            );
-                          }
-                          _dirty = true;
-                        });
-                      }
-                    },
-            ),
-            if (_mode == 1)
+            if (!_templateEditor && _mode == 1)
               Wrap(
                 spacing: 8,
                 children: (_dates.toList()..sort())
@@ -313,7 +414,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                     )
                     .toList(),
               ),
-            if (_mode == 2) ...[
+            if (!_templateEditor && _mode == 2) ...[
               ListTile(
                 title: const Text('Repetir hasta'),
                 subtitle: Text(_end.toIso8601String().substring(0, 10)),
@@ -404,7 +505,8 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
               ),
             for (final t in _targets)
               AbsorbPointer(
-                absorbing: _hasExecution || _saving,
+                key: ObjectKey(t),
+                absorbing: _hasExecution || _saving || _activeTemplate != null,
                 child: Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -476,7 +578,11 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                 ),
               ),
             TextButton.icon(
-              onPressed: _saving || _hasExecution || _targets.length >= 50
+              onPressed:
+                  _saving ||
+                      _hasExecution ||
+                      _activeTemplate != null ||
+                      _targets.length >= 50
                   ? null
                   : () => setState(() {
                       _targets.add(_Target());
@@ -485,6 +591,12 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
               icon: const Icon(Icons.add),
               label: const Text('Añadir ejercicio'),
             ),
+            if (_canSelectTemplate && _activeTemplate == null)
+              OutlinedButton.icon(
+                onPressed: _saving ? null : () => _save(asTemplate: true),
+                icon: const Icon(Icons.bookmark_add_outlined),
+                label: const Text('Guardar como plantilla'),
+              ),
             if (_error != null)
               Text(_error!, style: const TextStyle(color: Colors.red)),
             FilledButton(
@@ -492,7 +604,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
               child: Text(
                 _saving
                     ? 'Guardando…'
-                    : _editing
+                    : _editing || _templateEditor
                     ? 'Guardar cambios'
                     : 'Crear planificación',
               ),

@@ -32,6 +32,8 @@ V2 añade la espera y el diagnóstico del publicador sin borrar el historial. Ap
 
 V3 crea el catálogo T06, siembra sus 20 ejercicios y añade la referencia opcional a las sesiones. Aplicarla con la cuenta de migración antes de reconstruir el servicio. El rol de ejecución de Entrenamientos requiere `SELECT` e `INSERT` en `exercise_catalog` para consultar y registrar ejercicios personalizados. Ver el [contrato del catálogo](../../../docs/contracts/API_CONTRACTS.md#catálogo-de-ejercicios).
 
+V4 añade la tabla de plantillas de T07. Aplicarla antes de arrancar la nueva imagen. El rol de Entrenamientos necesita `SELECT`, `INSERT` y `UPDATE` en `routine_templates`. La programación desde una plantilla reutiliza el planificador y guarda sesiones independientes. Ver el [contrato de plantillas](../../../docs/contracts/API_CONTRACTS.md#plantillas-de-rutinas).
+
 Para ver pendientes, filtrar training_outbox por published_at IS NULL. Los campos attempts, next_attempt_at y last_error permiten diagnosticar la espera. Los cuerpos permanecen en la base para la reconciliación de cierres.
 
 ## Ensayo del historial

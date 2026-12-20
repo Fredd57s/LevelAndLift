@@ -16,17 +16,20 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
     private final PlanningRepositoryPort plans;
     private final Clock clock;
     private final TrainingEvents events;
-    private final ExerciseCatalogPort catalog;
+    private final ExerciseTargets targets;
+    private final RoutineTemplateService templates;
     public TrainingPlanningService(RoutineQuestRepositoryPort quests, PlanningRepositoryPort plans, Clock clock,
-                                   TrainingEvents events, ExerciseCatalogPort catalog) {
+                                   TrainingEvents events, ExerciseTargets targets, RoutineTemplateService templates) {
         this.events=events;
-        this.catalog=catalog;
+        this.targets=targets;
+        this.templates=templates;
         this.quests=quests;this.plans=plans;this.clock=clock;
     }
     public Object execute(String owner, Command command) {
         if(owner==null || owner.isBlank())throw new IllegalArgumentException("Usuario requerido");
         return switch(command) {
             case Schedule s -> schedule(owner,s);
+            case ScheduleTemplate s -> scheduleTemplate(owner,s);
             case CopyWeek c -> copyWeek(owner,c);
             case ChangeSession c -> change(owner,c);
             case Pause p -> pause(owner,p);
@@ -38,34 +41,9 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
         if(d==null || d.isBefore(today()) || d.isAfter(today().plusYears(1)))
             throw new IllegalArgumentException("Selecciona una fecha entre hoy y dentro de un año");
     }
-    private List<CreateQuestUseCase.Target> resolveTargets(String owner, List<CreateQuestUseCase.Target> targets) {
-        if(targets==null || targets.isEmpty() || targets.size()>50)throw new IllegalArgumentException("Incluye entre 1 y 50 ejercicios");
-        return targets.stream().map(t -> {
-            if(t==null || t.sets()<1 || t.sets()>100 || t.reps()<1 || t.reps()>1000 ||
-               !Double.isFinite(t.weightKg()) || t.weightKg()<0 || t.weightKg()>2000)
-                throw new IllegalArgumentException("Objetivos fuera de rango");
-            CatalogExercise choice;
-            if (t.catalogId() == null) {
-                String name = t.name();
-                if (name == null || name.length()>120 || name.indexOf(0)>=0 || CatalogExercise.searchName(name).isBlank()) {
-                    throw new IllegalArgumentException("Nombre del ejercicio inválido");
-                }
-                choice = catalog.findOrSaveCustom(owner, name.strip());
-            } else {
-                if (t.catalogId().length()!=36) throw new IllegalArgumentException("Identificador de catálogo inválido");
-                choice = catalog.findVisible(owner, t.catalogId())
-                    .orElseThrow(() -> new NoSuchElementException("Ejercicio no disponible en tu catálogo"));
-            }
-            return new CreateQuestUseCase.Target(choice.name(), t.sets(), t.reps(), t.weightKg(), choice.id());
-        }).toList();
-    }
-
     private List<Exercise> exercises(List<CreateQuestUseCase.Target> targets) {
         return targets.stream().map(t -> new Exercise(
             UUID.randomUUID().toString(), t.name(), t.sets(), t.reps(), t.weightKg(), t.catalogId())).toList();
-    }
-    private void title(String title) {
-        if(title==null || title.isBlank() || title.length()>120)throw new IllegalArgumentException("Nombre requerido, máximo 120 caracteres");
     }
     private String fingerprint(Object value) {
         try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toString().getBytes(StandardCharsets.UTF_8)));}
@@ -83,7 +61,22 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
     private List<RoutineQuest> schedule(String owner,Schedule s) {
         String hash=fingerprint(s);var old=existing(owner,s.requestKey(),hash);
         if(old!=null)return sessions(owner,old.id());
-        title(s.title());
+        return scheduleNew(owner, s, hash);
+    }
+
+    private List<RoutineQuest> scheduleTemplate(String owner, ScheduleTemplate request) {
+        String hash = fingerprint(request);
+        var previous = existing(owner, request.requestKey(), hash);
+        if (previous != null) return sessions(owner, previous.id());
+        var template = templates.getTemplate(owner, request.templateId());
+        RoutineTemplateService.requireVersion(template, request.version());
+        var calendar = request.calendar();
+        return scheduleNew(owner, new Schedule(request.requestKey(), template.title(), template.exercises(),
+            calendar.dates(), calendar.start(), calendar.end(), calendar.weekdays(), calendar.intervalWeeks()), hash);
+    }
+
+    private List<RoutineQuest> scheduleNew(String owner, Schedule s, String hash) {
+        ExerciseTargets.title(s.title());
         var dates=new TreeSet<LocalDate>();
         if(s.dates()!=null && !s.dates().isEmpty()) {
             if(s.dates().size()>366 || s.dates().stream().anyMatch(Objects::isNull))throw new IllegalArgumentException("Fechas inválidas");
@@ -101,7 +94,7 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
         }
         if(dates.isEmpty())throw new IllegalArgumentException("No hay sesiones en el periodo seleccionado");
         dates.forEach(this::date);
-        var resolved = resolveTargets(owner, s.exercises());
+        var resolved = targets.resolve(owner, s.exercises());
         var plan=new TrainingPlan(UUID.randomUUID().toString(),owner,s.requestKey(),hash,dates.first(),dates.last(),
             s.intervalWeeks(),s.weekdays()==null?"":s.weekdays().toString());
         plans.savePlan(plan);
@@ -133,23 +126,19 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
             var day=q.getScheduledDate().plusWeeks(n);
             // Do not duplicate a session already scheduled by another copy request.
             boolean duplicate=java.util.stream.Stream.concat(all.stream(),result.stream()).anyMatch(x -> !x.isExcused() && day.equals(x.getScheduledDate()) &&
-                x.getTitle().equals(q.getTitle()) && targets(x).equals(targets(q)));
-            if(!duplicate)result.add(create(owner,plan.id(),q.getTitle(),targets(q),day,pauses));
+                x.getTitle().equals(q.getTitle()) && ExerciseTargets.from(x).equals(ExerciseTargets.from(q)));
+            if(!duplicate)result.add(create(owner,plan.id(),q.getTitle(),ExerciseTargets.from(q),day,pauses));
         }
         quests.saveNewSessions(result);
         result.forEach(q -> events.session("scheduled",q,false));
         return result;
-    }
-    private List<CreateQuestUseCase.Target> targets(RoutineQuest q) {
-        return q.getExercises().stream().map(e -> new CreateQuestUseCase.Target(
-            e.getName(), e.getTargetSets(), e.getTargetReps(), e.getTargetWeightKg(), e.getCatalogId())).toList();
     }
     private List<RoutineQuest> change(String owner,ChangeSession c) {
         var all=quests.findByOwnerId(owner);
         var selected=all.stream().filter(q -> q.getQuestId().equals(c.questId())).findFirst().orElseThrow(() -> new NoSuchElementException("Sesión no encontrada"));
         if(selected.getScheduledDate()==null || selected.getScheduledDate().isBefore(today()) || selected.getStatus()==RoutineStatus.COMPLETED || selected.isExcused())
             throw new IllegalStateException("Solo se pueden cambiar sesiones pendientes de hoy o futuras");
-        if(c.title()!=null)title(c.title());
+        if(c.title()!=null)ExerciseTargets.title(c.title());
         long shift=c.date()==null?0:ChronoUnit.DAYS.between(selected.getScheduledDate(),c.date());
         var changed=all.stream().filter(q -> q==selected || c.futureSeries() && selected.getPlanId()!=null && selected.getPlanId().equals(q.getPlanId()) &&
             q.getScheduledDate()!=null && !q.getScheduledDate().isBefore(selected.getScheduledDate()) && !q.isExcused() && q.getStatus()!=RoutineStatus.COMPLETED).toList();
@@ -158,7 +147,7 @@ public class TrainingPlanningService implements TrainingPlanningUseCase {
             if(c.exercises()!=null && q.getExercises().stream().anyMatch(e -> e.getCompletedSets()>0 || e.getCompletedReps()>0 || e.getCompletedWeightKg()>0))
                 throw new IllegalStateException("No se pueden reemplazar ejercicios con actividad registrada");
         }
-        var resolved = c.exercises()==null || c.cancel() ? null : resolveTargets(owner, c.exercises());
+        var resolved = c.exercises()==null || c.cancel() ? null : targets.resolve(owner, c.exercises());
         var pauses=plans.pauses(owner);
         for(var q:changed) {
             if(c.cancel())q.setStatus(RoutineStatus.CANCELLED);

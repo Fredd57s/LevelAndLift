@@ -13,6 +13,7 @@ public record HealthController(JdbcTemplate db) {
         db.queryForList("select owner_id from athlete_sports_profiles where false");
         db.queryForList("select id from exercise_catalog where false");
         db.queryForList("select catalog_id from quest_exercises where false");
+        db.queryForList("select id from routine_templates where false");
         return Map.of("status","UP");
     }
 }

@@ -74,7 +74,7 @@ void main() {
     expect(repository.lastQuery, 'biceps');
     await tester.tap(find.text('Curl de bíceps'));
     await tester.pumpAndSettle();
-    final save = find.text('Crear planificación');
+    final save = find.text('Crear planificación').hitTestable();
     await tester.scrollUntilVisible(
       save,
       200,
