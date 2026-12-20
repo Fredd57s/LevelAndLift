@@ -1,6 +1,10 @@
-param([switch]$SkipOllama)
+param(
+    [switch]$SkipOllama,
+    [ValidateRange(1, 65535)][int]$BackendPort = 18080,
+    [hashtable]$DeploymentChecks
+)
 $ErrorActionPreference = 'Stop'
-$origin = 'http://127.0.0.1:18080'
+$origin = "http://127.0.0.1:$BackendPort"
 
 function Invoke-LocalApi {
     param([string]$Method, [string]$Path, [int]$Expected = 200, $Body, [string]$Token, [int]$Timeout = 12)
@@ -23,7 +27,7 @@ function Invoke-LocalApi {
 
 function Wait-LocalResult {
     param([scriptblock]$Poll, [scriptblock]$Ready, [string]$Description)
-    for ($attempt = 0; $attempt -lt 18; $attempt++) {
+    for ($attempt = 0; $attempt -lt 45; $attempt++) {
         $value = & $Poll
         if (& $Ready $value) { return $value }
         Start-Sleep 1
@@ -70,7 +74,14 @@ foreach ($exercise in $quest.exercises[0..2]) {
 }
 Invoke-LocalApi POST '/api/quests/complete' 409 @{ questId = $quest.questId } $token | Out-Null
 Invoke-LocalApi PUT "/api/quests/$($quest.questId)/exercises/$($quest.exercises[3].id)" 204 $record $token | Out-Null
-Invoke-LocalApi POST '/api/quests/complete' 200 @{ questId = $quest.questId } $token | Out-Null
+$notificationRoute = '/api/notifications'
+if ($DeploymentChecks) { & $DeploymentChecks.StopNotification }
+try {
+    Invoke-LocalApi POST '/api/quests/complete' 200 @{ questId = $quest.questId } $token | Out-Null
+    if ($DeploymentChecks) { & $DeploymentChecks.CheckQueued $quest.questId }
+} finally {
+    if ($DeploymentChecks) { & $DeploymentChecks.StartNotification }
+}
 Invoke-LocalApi POST '/api/quests/complete' 409 @{ questId = $quest.questId } $token | Out-Null
 
 $stats = Wait-LocalResult -Description 'la recompensa del cierre' -Poll {
@@ -79,11 +90,39 @@ $stats = Wait-LocalResult -Description 'la recompensa del cierre' -Poll {
 $summary = Wait-LocalResult -Description 'la proyección de la misión en Progreso' -Poll {
     Invoke-LocalApi GET '/api/progression' -Token $token
 } -Ready { param($x) $x.compliance.completedDaysThisWeek -ge 1 }
-Write-Output ("OK Cierre al 80%, recompensa única y progreso de hoy. Nivel {0} a {1}, XP {2} a {3}" -f $initial.level,$stats.level,$initial.xp,$stats.xp)
+if ($summary.compliance.currentDays -ne 1) { throw 'La racha no refleja el día completado.' }
+Write-Output ("OK Cierre al 80%, recompensa y racha de 1 día. Nivel {0} a {1}, XP {2} a {3}" -f $initial.level,$stats.level,$initial.xp,$stats.xp)
+
+if ($DeploymentChecks) {
+    $missionNotice = Wait-LocalResult -Description 'el aviso tras reiniciar Notificaciones' -Poll {
+        $received = Invoke-LocalApi GET $notificationRoute -Token $token
+        $received | Where-Object { $_.type -eq 'MISSION' -and $_.questId -eq $quest.questId }
+    } -Ready { param($value) $null -ne $value -and @($value).Count -eq 1 }
+    if ((Invoke-LocalApi GET "$notificationRoute/unread-count" -Token $token).unreadCount -lt 1) {
+        throw 'El contador no refleja el aviso pendiente.'
+    }
+    $noticePath = "$notificationRoute/$($missionNotice.id)/read"
+    Invoke-LocalApi PUT $noticePath 204 -Token $token | Out-Null
+    $received = Invoke-LocalApi GET $notificationRoute -Token $token
+    $readNotice = $received | Where-Object id -eq $missionNotice.id
+    if (!$readNotice.read) { throw 'El aviso no quedó marcado como leído.' }
+
+    & $DeploymentChecks.Republish $quest.questId $registered.id
+    $afterReplay = Invoke-LocalApi GET '/api/player/stats' -Token $token
+    if ($afterReplay.xp -ne $stats.xp -or $afterReplay.level -ne $stats.level) {
+        throw 'Republicar el evento modificó la recompensa.'
+    }
+    $received = Invoke-LocalApi GET $notificationRoute -Token $token
+    $notices = @($received | Where-Object {
+        $_.type -eq 'MISSION' -and $_.questId -eq $quest.questId
+    })
+    if ($notices.Count -ne 1) { throw 'Republicar el evento duplicó el aviso.' }
+    Write-Output 'OK El aviso llegó tras reiniciar el consumidor. Republicar el cierre dejó una sola recompensa y un solo aviso.'
+}
 
 if (!$SkipOllama) {
     $chat = Invoke-LocalApi POST '/api/ai/chat' 200 @{
-        messages = @(@{role = 'user'; content = 'Sugiere en una frase cómo repartir tres entrenamientos semanales.'})
+        messages = @(@{role = 'user'; content = 'Da un consejo general de ejercicio en diez palabras.'})
     } $token -Timeout 110
     if (!$chat.answer -or !$chat.conversationId) { throw 'Respuesta de chat incompleta' }
     $history = Invoke-LocalApi GET "/api/ai/conversations/$($chat.conversationId)" -Token $token
@@ -96,6 +135,12 @@ if (!$SkipOllama) {
         throw 'Progreso no pudo recuperar la sugerencia'
     }
     Write-Output 'OK Chat con Ollama, historial, borrado y sugerencia visible en Progreso'
+}
+
+if ($DeploymentChecks) {
+    & $DeploymentChecks.CheckOllamaOutage $token
+    Invoke-LocalApi GET '/api/quests' -Token $token | Out-Null
+    Write-Output 'OK IA devolvió 503 durante la caída de Ollama y Entrenamientos siguió disponible.'
 }
 
 Invoke-LocalApi POST '/api/auth/logout' 204 $null $token | Out-Null
