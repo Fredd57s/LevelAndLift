@@ -136,3 +136,5 @@ Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACH
 Las consultas por periodo y ejercicio de T20 se detallan en [ADVANCED_STATISTICS.md](ADVANCED_STATISTICS.md). La ausencia de registros usa null/hasRecords=false; no se mezcla volumen con carga y repeticiones sin carga.
 
 El panel de Inicio/Progreso, sus fuentes, reintentos y la semántica de recompensas pendientes se describen en [SPORTS_DASHBOARD.md](SPORTS_DASHBOARD.md).
+
+La integración de ficha de Atleta, recuperación diaria, bandeja y preferencias se describe en [ATHLETE_NOTIFICATIONS.md](ATHLETE_NOTIFICATIONS.md). T22 reutiliza los contratos existentes, sin endpoints ni migraciones nuevos.

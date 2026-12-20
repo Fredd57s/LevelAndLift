@@ -14,6 +14,7 @@ class SportsProfileProvider extends ChangeNotifier {
   String? error;
   bool loading = false;
   int contextEpoch = 0;
+  String? get owner => _owner;
   SportsProfileProvider(this._auth, {SportsProfileRepository? repository})
     : _repository = repository ?? SportsProfileRepository() {
     _owner = _auth.currentUser?.id;

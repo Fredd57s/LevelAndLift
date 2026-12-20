@@ -37,8 +37,10 @@ class SportsDashboardProvider extends ChangeNotifier
   final player = ProgressSection<PlayerStats>();
   final rewards = ProgressSection<int>();
   String? _owner;
-  int _generation = 0, _attempt = 0;
+  int _generation = 0, _attempt = 0, _playerRevision = 0, _accountRevision = 0;
   Timer? _retry;
+  bool recovering = false;
+  String? recoveryMessage, recoveryError;
   bool _disposed = false, _afterMutation = false, _foreground = true;
 
   void _notify() {
@@ -50,9 +52,12 @@ class SportsDashboardProvider extends ChangeNotifier
     if (next == _owner) return;
     _owner = next;
     _generation++;
+    _accountRevision++;
     _retry?.cancel();
     _afterMutation = false;
     _attempt = 0;
+    recovering = false;
+    recoveryMessage = recoveryError = null;
     _clear(player);
     _clear(rewards);
     progress.reset();
@@ -77,24 +82,70 @@ class SportsDashboardProvider extends ChangeNotifier
   ) {
     if (_disposed || _owner == null) return Future.value();
     if (section.loading) return section.pending ?? Future.value();
-    final generation = _generation;
+    final generation = _generation, revision = _playerRevision;
+    bool current() =>
+        !_disposed &&
+        generation == _generation &&
+        (!identical(section, player) || revision == _playerRevision);
     section.loading = true;
     section.problem = null;
     _notify();
     return section.pending = (() async {
       try {
         final result = await fetch();
-        if (!_disposed && generation == _generation) section.value = result;
+        if (current()) section.value = result;
       } catch (error) {
-        if (!_disposed && generation == _generation) section.problem = '$error';
+        if (current()) section.problem = '$error';
       } finally {
-        if (!_disposed && generation == _generation) {
+        if (current()) {
           section.loading = false;
           section.pending = null;
           _notify();
         }
       }
     })();
+  }
+
+  Future<bool> recover({DateTime? now}) async {
+    final owner = _owner, previous = player.value;
+    if (_disposed ||
+        owner == null ||
+        recovering ||
+        previous == null ||
+        !previous.canRecover(now ?? DateTime.now())) {
+      return false;
+    }
+    final account = _accountRevision;
+    recovering = true;
+    recoveryMessage = recoveryError = null;
+    _notify();
+    try {
+      final result = await game.recover(owner);
+      if (_disposed || account != _accountRevision) return false;
+      // Discard a stats response started before this authoritative POST.
+      _playerRevision++;
+      player.loading = false;
+      player.pending = null;
+      player.value = result;
+      player.problem = null;
+      recoveryMessage =
+          'Recuperación registrada. Salud actual: ${result.hp}/100 HP.';
+      return true;
+    } catch (error) {
+      if (!_disposed && account == _accountRevision) {
+        recoveryError = '$error';
+        _playerRevision++;
+        player.loading = false;
+        player.pending = null;
+        await loadPlayer();
+      }
+      return false;
+    } finally {
+      if (!_disposed && account == _accountRevision) {
+        recovering = false;
+        _notify();
+      }
+    }
   }
 
   Future<void> loadPlayer() => _load(player, () => game.player(_owner!));

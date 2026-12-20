@@ -11,6 +11,11 @@ class DashboardGameRepository {
     await api.request('GET', '/player/stats') as Map<String, dynamic>,
   );
 
+  Future<PlayerStats> recover(String owner) async => PlayerStats.fromJson(
+    owner,
+    await api.request('POST', '/player/recover') as Map<String, dynamic>,
+  );
+
   Future<int> pendingRewards() async {
     final data =
         await api.request('GET', '/player/rewards') as Map<String, dynamic>;

@@ -14,6 +14,7 @@ class AchievementOverview extends StatelessWidget {
   const AchievementOverview({super.key, this.repository});
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
+    key: ValueKey(context.watch<AuthProvider>().currentUser?.id),
     create: (context) => AchievementsProvider(
       context.read<AuthProvider>(),
       repository: repository,
@@ -83,6 +84,7 @@ class AchievementsScreen extends StatelessWidget {
   const AchievementsScreen({super.key, this.repository});
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
+    key: ValueKey(context.watch<AuthProvider>().currentUser?.id),
     create: (context) => AchievementsProvider(
       context.read<AuthProvider>(),
       repository: repository,

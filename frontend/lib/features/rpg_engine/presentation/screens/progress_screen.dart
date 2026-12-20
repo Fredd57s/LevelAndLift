@@ -30,7 +30,6 @@ class _ProgressScreenState extends State<ProgressScreen> {
   bool _ownsDashboard = false;
   ProgressionProvider get _state => _dashboard!.progress;
   late String? _questId = widget.initialQuestId;
-  bool _showInbox = false;
   final _recommendations = GlobalKey();
 
   @override
@@ -204,8 +203,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     }
   }
 
-  Future<void> _refresh() =>
-      _showInbox ? _state.loadMessages() : _dashboard!.refresh();
+  Future<void> _refresh() => _dashboard!.refresh();
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -213,7 +211,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
     child: AnimatedBuilder(
       animation: _dashboard!,
       builder: (context, _) {
-        final loading = _showInbox ? _state.inbox.loading : _state.loading;
+        final loading = _state.loading;
         return Scaffold(
           appBar: AppBar(
             title: const Text('Progreso y avisos'),
@@ -229,7 +227,6 @@ class _ProgressScreenState extends State<ProgressScreen> {
           body: RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
-              key: ValueKey(_showInbox),
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
               children: [
@@ -239,34 +236,32 @@ class _ProgressScreenState extends State<ProgressScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SegmentedButton<bool>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
+                        Wrap(
+                          spacing: 12,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Chip(
                               label: Text('Resumen'),
-                              icon: Icon(Icons.insights_rounded),
+                              avatar: Icon(Icons.insights_rounded),
                             ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text('Avisos'),
-                              icon: Icon(Icons.notifications_none_rounded),
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.pushNamed(
+                                context,
+                                AppRoutes.notifications,
+                              ),
+                              icon: const Icon(
+                                Icons.notifications_none_rounded,
+                              ),
+                              label: const Text('Avisos'),
                             ),
                           ],
-                          selected: {_showInbox},
-                          onSelectionChanged: (selection) {
-                            setState(() => _showInbox = selection.single);
-                            if (_showInbox && _state.inbox.value == null) {
-                              _state.loadMessages();
-                            }
-                          },
                         ),
                         const SizedBox(height: 14),
                         if (loading) ...[
                           const LinearProgressIndicator(),
                           const SizedBox(height: 12),
                         ],
-                        if (!_showInbox) ...[
+                        ...[
                           OutlinedButton.icon(
                             onPressed: () => Navigator.pushNamed(
                               context,
@@ -277,7 +272,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                           ),
                           const SizedBox(height: 14),
                         ],
-                        if (_showInbox) ..._inbox() else ..._summary(),
+                        ..._summary(),
                       ],
                     ),
                   ),
@@ -554,48 +549,6 @@ class _ProgressScreenState extends State<ProgressScreen> {
         ],
       ),
     );
-  }
-
-  List<Widget> _inbox() {
-    final problem = _state.inbox.problem ?? _state.inboxActionError;
-    final messages = _state.messages;
-    return [
-      if (problem != null)
-        LiftNotice(
-          icon: Icons.notifications_off_outlined,
-          message: messages.isEmpty ? 'Avisos temporalmente no disponibles.' : 'No se pudieron actualizar los avisos. Se muestran los últimos datos.',
-          onRetry: _state.loadMessages,
-        )
-      else if (_state.inbox.value != null && messages.isEmpty)
-        const LiftNotice(
-          icon: Icons.inbox_outlined,
-          message: 'Aún no tienes avisos.',
-        ),
-      for (final item in messages)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: LiftPanel(
-            padding: EdgeInsets.zero,
-            child: ListTile(
-              leading: Icon(
-                item['read'] == true
-                    ? Icons.drafts_outlined
-                    : Icons.mark_email_unread_outlined,
-              ),
-              title: Text(
-                '${item['message']}',
-                style: TextStyle(
-                  fontWeight: item['read'] == true
-                      ? FontWeight.w400
-                      : FontWeight.w700,
-                ),
-              ),
-              subtitle: Text(LiftTheme.dateLabel(item['createdAt'])),
-              onTap: item['read'] == true ? null : () => _state.read(item),
-            ),
-          ),
-        ),
-    ];
   }
 }
 
