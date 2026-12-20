@@ -30,6 +30,8 @@ La aplicación deja Flyway desactivado en ejecución normal para evitar permisos
 
 V2 añade la espera y el diagnóstico del publicador sin borrar el historial. Aplicarla antes de arrancar la nueva imagen. Compose ejecuta event-topology antes de Entrenamientos para dejar listas las colas del #17. El publicador queda activo por defecto y usa RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_USER, RABBITMQ_PASSWORD, RABBITMQ_VHOST y RABBITMQ_EXCHANGE. TRAINING_OUTBOX_ENABLED=false permite detenerlo durante una intervención. /health sigue comprobando PostgreSQL. Si se interrumpe RabbitMQ, los eventos se conservan y el worker los vuelve a intentar cuando venza su espera.
 
+V3 crea el catálogo T06, siembra sus 20 ejercicios y añade la referencia opcional a las sesiones. Aplicarla con la cuenta de migración antes de reconstruir el servicio. El rol de ejecución de Entrenamientos requiere `SELECT` e `INSERT` en `exercise_catalog` para consultar y registrar ejercicios personalizados. Ver el [contrato del catálogo](../../../docs/contracts/API_CONTRACTS.md#catálogo-de-ejercicios).
+
 Para ver pendientes, filtrar training_outbox por published_at IS NULL. Los campos attempts, next_attempt_at y last_error permiten diagnosticar la espera. Los cuerpos permanecen en la base para la reconciliación de cierres.
 
 ## Ensayo del historial
@@ -51,7 +53,6 @@ El volcado usa columnas explícitas y conserva IDs, orden, estados, fechas, clav
 - #9 y #14. Se cuentan ejercicios con las series objetivo alcanzadas. Se acepta exactamente el 80 %. Una fecha futura bloquea registro y cierre según America/Guayaquil. Se conserva el registro tardío. Coordinar antes de exigir repeticiones.
 - Contrato integrado con #14. PUT /internal/gamification/reservations/{questId} con `X-Service-Token` y cuerpo `{userId}` reserva por atleta y misión. 200 autoriza, 409 indica falta de HP y 503 impide cerrar. DELETE en la misma ruta con `?userId=...` libera ante rollback y responde 204. Ambos deben ser idempotentes. Si el resultado de la transacción es incierto, reconciliar antes de liberar. La reconciliación usa `/internal/training/quests/{id}/settlement`, protegida con el secreto interno.
 - #5 y #17. El cierre devuelve recompensa pendiente. El publicador conserva eventId al reintentar y los consumidores deduplican. Ver [eventos](../../../docs/contracts/EVENTS.md).
-- #6 y #18. Mantener exercise_id como ID de ejecución y añadir por separado la referencia de catálogo. Coordinar las siguientes versiones de migración antes de trabajar en el perfil deportivo.
 
 ## Perfil deportivo T18 integrado
 

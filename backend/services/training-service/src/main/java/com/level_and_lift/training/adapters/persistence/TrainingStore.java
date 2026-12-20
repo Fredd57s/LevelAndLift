@@ -86,7 +86,7 @@ public class TrainingStore implements RoutineQuestRepositoryPort, PlanningReposi
                 }
                 if(r.getString("exercise_id")!=null) {
                     var e=new Exercise(r.getString("exercise_id"),r.getString("exercise_name"),
-                        r.getInt("target_sets"),r.getInt("target_reps"),r.getDouble("target_weight_kg"));
+                        r.getInt("target_sets"),r.getInt("target_reps"),r.getDouble("target_weight_kg"),r.getString("catalog_id"));
                     e.registerExecution(r.getInt("completed_sets"),r.getInt("completed_reps"),r.getDouble("completed_weight_kg"));
                     q.getExercises().add(e);
                 }
@@ -110,10 +110,10 @@ public class TrainingStore implements RoutineQuestRepositoryPort, PlanningReposi
         for(var q:sessions) {
             int index=0;
             for(var e:q.getExercises()) rows.add(new Object[]{q.getQuestId(),index++,e.getId(),e.getName(),
-                e.getTargetSets(),e.getTargetReps(),e.getTargetWeightKg(),e.getCompletedSets(),e.getCompletedReps(),e.getCompletedWeightKg()});
+                e.getTargetSets(),e.getTargetReps(),e.getTargetWeightKg(),e.getCompletedSets(),e.getCompletedReps(),e.getCompletedWeightKg(),e.getCatalogId()});
         }
         if(!rows.isEmpty()) db.batchUpdate("insert into quest_exercises (quest_id,exercise_order,exercise_id,exercise_name,"+
-            "target_sets,target_reps,target_weight_kg,completed_sets,completed_reps,completed_weight_kg) values (?,?,?,?,?,?,?,?,?,?)",rows);
+            "target_sets,target_reps,target_weight_kg,completed_sets,completed_reps,completed_weight_kg,catalog_id) values (?,?,?,?,?,?,?,?,?,?,?)",rows);
     }
 
     public void save(RoutineQuest q) {

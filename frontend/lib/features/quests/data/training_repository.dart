@@ -1,8 +1,49 @@
 import '../../../core/network/training_api.dart';
 
+class ExerciseCatalogItem {
+  final String id;
+  final String name;
+  final String muscleGroup;
+  final String equipment;
+  final String type;
+  final bool custom;
+
+  ExerciseCatalogItem.fromJson(Map<String, dynamic> data)
+    : id = data['id'] as String,
+      name = data['name'] as String,
+      muscleGroup = data['muscleGroup'] as String,
+      equipment = data['equipment'] as String,
+      type = data['type'] as String,
+      custom = data['custom'] as bool;
+}
+
 class TrainingRepository {
   final TrainingApi api;
   TrainingRepository({TrainingApi? api}) : api = api ?? TrainingApi();
+
+  Future<List<ExerciseCatalogItem>> searchExercises({
+    required String query,
+    String? muscleGroup,
+    String? equipment,
+    String? type,
+  }) async {
+    final path = Uri(
+      path: '/exercises',
+      queryParameters: {
+        if (query.isNotEmpty) 'q': query,
+        'muscleGroup': ?muscleGroup,
+        'equipment': ?equipment,
+        'type': ?type,
+      },
+    );
+    final result = await api.request('GET', path.toString()) as List;
+    return result
+        .map(
+          (item) => ExerciseCatalogItem.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<List<Map<String, dynamic>>> list() async =>
       (await api.request('GET', '/quests') as List)
           .cast<Map<String, dynamic>>();

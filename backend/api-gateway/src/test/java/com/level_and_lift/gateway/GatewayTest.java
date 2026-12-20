@@ -112,7 +112,7 @@ class GatewayTest {
     void routesAllPublicContracts() throws Exception {
         for (String route : List.of(
                 "auth POST /api/auth/login", "auth POST /api/auth/register", "auth POST /api/auth/logout",
-                "training GET /api/athlete/profile", "training PUT /api/athlete/profile", "training GET /api/quests", "training POST /api/quests", "training POST /api/quests/complete",
+                "training GET /api/athlete/profile", "training PUT /api/athlete/profile", "training GET /api/exercises?q=biceps&type=STRENGTH", "training GET /api/quests", "training POST /api/quests", "training POST /api/quests/complete",
                 "training PUT /api/quests/q/exercises/e", "training POST /api/planning/schedule",
                 "training PUT /api/planning/session", "training POST /api/planning/copy-week",
                 "training POST /api/planning/pause", "training POST /api/planning/resume",
@@ -133,6 +133,7 @@ class GatewayTest {
         int before = forwarded.get();
         assertEquals(401, call(base, "POST", "/api/auth/logout", null).statusCode());
         assertEquals(401, call(base, "GET", "/api/quests", "revoked").statusCode());
+        assertEquals(401, call(base, "GET", "/api/exercises", null).statusCode());
         assertEquals(503, call(base, "GET", "/api/quests", "invalid").statusCode());
         assertEquals(503, call(base, "GET", "/api/quests", "down").statusCode());
         var slow = call(base, "GET", "/api/quests", "slow");

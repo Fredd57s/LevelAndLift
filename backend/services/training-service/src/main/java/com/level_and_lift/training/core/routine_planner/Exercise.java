@@ -4,6 +4,7 @@ public class Exercise {
 
     private String id;
     private String name;
+    private final String catalogId;
     private int targetSets;
     private int targetReps;
     private double targetWeightKg;
@@ -13,9 +14,14 @@ public class Exercise {
     private double completedWeightKg;
 
     public Exercise(String id, String name, int targetSets, int targetReps, double targetWeightKg) {
+        this(id, name, targetSets, targetReps, targetWeightKg, null);
+    }
+
+    public Exercise(String id, String name, int targetSets, int targetReps, double targetWeightKg, String catalogId) {
         if (id == null || id.isBlank() || name == null || name.isBlank() || targetSets <= 0 || targetReps <= 0 || !Double.isFinite(targetWeightKg) || targetWeightKg < 0) throw new IllegalArgumentException("Invalid exercise targets");
         this.id = id;
         this.name = name;
+        this.catalogId = catalogId;
         this.targetSets = targetSets;
         this.targetReps = targetReps;
         this.targetWeightKg = targetWeightKg;
@@ -34,6 +40,7 @@ public class Exercise {
 
     public String getId() { return id; }
     public String getName() { return name; }
+    public String getCatalogId() { return catalogId; }
     public int getTargetSets() { return targetSets; }
     public int getTargetReps() { return targetReps; }
     public double getTargetWeightKg() { return targetWeightKg; }
