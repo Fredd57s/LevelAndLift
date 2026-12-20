@@ -26,6 +26,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
       .subtract(Duration(days: DateTime.now().weekday - 1));
   bool _allDates = true;
   bool _copying = false;
+  final _savingTemplates = <String>{};
   @override
   void initState() {
     super.initState();
@@ -78,6 +79,19 @@ class _QuestsScreenState extends State<QuestsScreen> {
     if (changed == true) {
       await _state.load();
       if (mounted) await _refreshPlayer();
+    }
+  }
+
+  Future<void> _saveTemplate(Map<String, dynamic> quest) async {
+    final id = quest['questId'] as String;
+    setState(() => _savingTemplates.add(id));
+    try {
+      await _state.repository.createTemplate({'sourceQuestId': id});
+      _message('Plantilla guardada');
+    } catch (error) {
+      _message('$error');
+    } finally {
+      if (mounted) setState(() => _savingTemplates.remove(id));
     }
   }
 
@@ -475,6 +489,21 @@ class _QuestsScreenState extends State<QuestsScreen> {
                                             onPressed: () => _cancel(q),
                                             icon: const Icon(Icons.event_busy),
                                             label: const Text('Cancelar'),
+                                          ),
+                                        if (exercises.isNotEmpty)
+                                          TextButton.icon(
+                                            onPressed:
+                                                _savingTemplates.contains(
+                                                  q['questId'],
+                                                )
+                                                ? null
+                                                : () => _saveTemplate(q),
+                                            icon: const Icon(
+                                              Icons.bookmark_add_outlined,
+                                            ),
+                                            label: const Text(
+                                              'Guardar como plantilla',
+                                            ),
                                           ),
                                         TextButton.icon(
                                           onPressed: () => Navigator.push(

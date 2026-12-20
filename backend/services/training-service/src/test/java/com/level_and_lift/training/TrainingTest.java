@@ -67,7 +67,7 @@ class TrainingTest {
         today=LocalDate.now(clock);
         rewardCode=200;
         reservations=releases=0;
-        for(String t:List.of("quest_exercises","routine_quests","training_plans","training_pauses","training_outbox"))
+        for(String t:List.of("quest_exercises","routine_quests","training_plans","training_pauses","training_outbox","routine_templates"))
             db.update("delete from "+t);
     }
 
@@ -236,5 +236,54 @@ class TrainingTest {
         assertEquals(0, call(200, "GET", url, "", "bob").size());
         String selected = first.replace("\"name\":\"Curl propio T06\"", "\"catalogId\":\"" + id + "\"");
         call(404, "POST", "/api/quests", selected, "bob");
+    }
+
+    @Test void templatesArePrivateAndCopyOnlyTargets() throws Exception {
+        var quest = create(1, today, 201);
+        record(quest, 0, "alice", 204);
+        String id = quest.get("questId").asString();
+        String create = json.writeValueAsString(Map.of("sourceQuestId", id, "title", "Mi plantilla"));
+        String path = "/api/routine-templates";
+        call(404, "POST", path, create, "bob");
+        var draft = call(201, "POST", path, create, "alice");
+        String item = path + "/" + draft.get("id").asString();
+        assertEquals(1, call(200, "GET", path, "", "alice").size());
+        assertEquals(0, call(200, "GET", path, "", "bob").size());
+        call(404, "GET", item, "", "bob");
+        call(404, "PUT", item, "{\"version\":1}", "bob");
+        call(404, "POST", item + "/schedule", "{\"version\":1,\"requestKey\":\"private\"}", "bob");
+        assertEquals(draft, call(200, "GET", item, "", "alice"));
+        assertEquals(2, draft.at("/exercises/0/sets").asInt());
+        assertEquals(quest.at("/exercises/0/catalogId"), draft.at("/exercises/0/catalogId"));
+        assertTrue(draft.at("/exercises/0/completedSets").isMissingNode());
+    }
+
+    @Test void templateSchedulesValidateDatesKeepSnapshotsAndRetryAfterEditing() throws Exception {
+        var draft = call(201, "POST", "/api/routine-templates",
+            "{\"title\":\"Original\",\"exercises\":[" + exercise + "]}", "alice");
+        var item = "/api/routine-templates/" + draft.get("id").asString();
+        var url = item + "/schedule";
+        var before = json.writeValueAsString(Map.of("requestKey", "from-template", "version", 1,
+            "dates", List.of(today, today.plusDays(2))));
+        call(400, "POST", url, before.replace(today.toString(), today.minusDays(1).toString()), "alice");
+        var planned = call(200, "POST", url, before, "alice");
+        assertEquals(2, planned.size());
+        assertNotEquals(planned.at("/0/exercises/0/id"), planned.at("/1/exercises/0/id"));
+        assertEquals(0, planned.at("/0/exercises/0/completedSets").asInt());
+        String update = "{\"version\":1,\"title\":\"Actualizada\",\"exercises\":[" +
+            exercise.replace("\"sets\":2", "\"sets\":4") + "]}";
+        assertEquals(2, call(200, "PUT", item, update, "alice").get("version").asInt());
+        call(409, "PUT", item, update, "alice");
+        assertEquals(planned, call(200, "POST", url, before, "alice"));
+        call(409, "POST", url, before.replace(today.toString(), today.plusDays(1).toString()), "alice");
+        call(409, "POST", url, before.replace("from-template", "stale-template"), "alice");
+        String next = json.writeValueAsString(Map.of("requestKey", "new-version", "version", 2,
+            "dates", List.of(today.plusDays(1))));
+        assertEquals(4, call(200, "POST", url, next, "alice").at("/0/exercises/0/targetSets").asInt());
+        var rows = call(200, "GET", "/api/quests", "", "alice");
+        assertEquals(3, rows.size());
+        assertEquals("Original", rows.at("/0/title").asString());
+        assertEquals(2, rows.at("/0/exercises/0/targetSets").asInt());
+        assertEquals("Actualizada", rows.at("/1/title").asString());
     }
 }

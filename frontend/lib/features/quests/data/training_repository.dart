@@ -67,6 +67,30 @@ class TrainingRepository {
     await api.request('POST', '/planning/schedule', body: body);
   }
 
+  Future<List<Map<String, dynamic>>> templates() async =>
+      (await api.request('GET', '/routine-templates') as List)
+          .cast<Map<String, dynamic>>();
+
+  Future<void> createTemplate(Map<String, dynamic> body) async {
+    await api.request('POST', '/routine-templates', body: body);
+  }
+
+  Future<void> editTemplate(String id, Map<String, dynamic> body) async {
+    await api.request(
+      'PUT',
+      '/routine-templates/${Uri.encodeComponent(id)}',
+      body: body,
+    );
+  }
+
+  Future<void> scheduleTemplate(String id, Map<String, dynamic> body) async {
+    await api.request(
+      'POST',
+      '/routine-templates/${Uri.encodeComponent(id)}/schedule',
+      body: body,
+    );
+  }
+
   Future<void> change(Map<String, dynamic> body) async {
     await api.request('PUT', '/planning/session', body: body);
   }

@@ -77,6 +77,10 @@ public class GatewayApplication {
             .route("read", r -> r.method("PUT").and().path("/api/notifications/{id}/read")
                 .uri(config.target(config.notification())));
         if (config.mode() == Mode.SERVICES) {
+            routes.route("templates", r -> r.method("GET", "POST").and().path("/api/routine-templates").uri(config.training()));
+            routes.route("template", r -> r.method("GET", "PUT").and().path("/api/routine-templates/{id}").uri(config.training()));
+            routes.route("schedule-template", r -> r.method("POST").and()
+                .path("/api/routine-templates/{id}/schedule").uri(config.training()));
             routes.route("exercise-catalog", r -> r.method("GET").and().path("/api/exercises").uri(config.training()));
             routes.route("ai-conversations", r -> r.method("GET").and()
                 .path("/api/ai/conversations", "/api/ai/conversations/{id}").uri(config.ai()));
