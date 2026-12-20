@@ -43,14 +43,42 @@ El publicador usa el mismo broker y conserva las filas de la outbox. Las variabl
 
 Si la imagen de event-topology falla por el certificado de npm, aplicar el [procedimiento con la CA de confianza](../rabbitmq/README.md#docker-y-coordinación-t02t05) y usar el nombre de imagen `levelandlift-integracion-event-topology`.
 
+## Pruebas de Entrenamientos e IA de T11
+
+La suite usa el Gateway, Autenticación, Entrenamientos e IA reales, junto con tres bases PostgreSQL desechables. Simula Ollama y las respuestas de Progreso y Gamificación. Comprueba planificación recurrente, pausa y reanudación, autorización por propietario, reintentos, cierre al 80 %, persistencia de las recomendaciones e historial del chat. También comprueba que los borradores válidos solo se guardan como misiones tras confirmarlos y que Entrenamientos sigue disponible si falla IA.
+
+Desde la raíz del repositorio, con Java 21, Python 3.11 o superior y Docker Desktop activo:
+
+```powershell
+.\backend\mvnw.cmd -f backend/api-gateway/pom.xml -DskipTests package
+.\backend\mvnw.cmd -f backend/services/auth-service/pom.xml -DskipTests package
+.\backend\mvnw.cmd -f backend/services/training-service/pom.xml -DskipTests package
+python -m pip install -r backend/infrastructure/integration/requirements-test.txt
+python -B -m pytest -p no:cacheprovider backend/infrastructure/integration/test_training_ai.py
+```
+
+Las pruebas cierran los procesos, eliminan el contenedor de prueba y descartan los logs temporales. Usan puertos de loopback asignados para cada ejecución y bases propias.
+
+Para agregar la comprobación de chat y borrador con Ollama, inicia Ollama en el puerto 11434 y comprueba que esté instalado el modelo `qwen3:4b-instruct-2507-q4_K_M`. Luego ejecuta:
+
+```powershell
+python -B -m pytest -p no:cacheprovider backend/infrastructure/integration/test_training_ai.py --real-ollama
+```
+
+Para validar el contrato de mensajería y la recuperación tras una caída del broker, usa las pruebas de Entrenamientos con RabbitMQ y PostgreSQL desechables.
+
+```powershell
+.\backend\services\training-service\scripts\verify-outbox.ps1
+```
+
 ## Verificación aislada de T18
 
 `verify_profile.py` verifica el contrato completo con los servicios reales Gateway, Autenticación, Entrenamientos e IA y un modelo HTTP simulado. Crea su propio PostgreSQL y tres bases nuevas, usa un secreto de perfil dedicado de prueba y no lee `.env.integration` ni toca sus volúmenes. Comprueba dos cuentas, edición del perfil, consentimiento selectivo, chat, recomendaciones, reinicio de IA, revocación del contexto y logout. Cierra los procesos y elimina su contenedor al terminar.
 
-Requiere Java 21, Docker Desktop, los jars compilados de Auth/Training/Gateway y las dependencias de `backend/services/ai-service/requirements.txt` instaladas en el Python que lo ejecute. Desde la raíz:
+Usa los mismos requisitos de T11. Desde la raíz:
 
 ```text
-python backend/infrastructure/integration/verify_profile.py
+python -B backend/infrastructure/integration/verify_profile.py
 ```
 
 Para actualizar el entorno local existente, aplicar con la cuenta de migración el esquema del perfil de T03 y `V2__conversation_profile_revision.sql` de IA; configurar `TRAINING_PROFILE_CONTEXT_TOKEN` dedicado en el archivo privado del entorno y reconstruir las imágenes de Entrenamientos e IA. No utiliza ni altera el token de las reservas HP.
