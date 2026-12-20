@@ -20,6 +20,7 @@ import {DEFAULTS,localDay,stable,session,canonical,Failure} from '../src/core/mo
 import {scheduled,envelope} from './helpers.js';
 const env=process.env,active=!!env.NOTIF_TEST_DB_URL,today=localDay(new Date());
 const events17=env.EVENTS17_ENABLED==='true'?await import('../../../infrastructure/rabbitmq/test/cross-consumers.mjs'):null;
+const t23=env.T23_ENABLED==='true'?await import('../../../infrastructure/integration/t23/service-flows.mjs'):null;
 const nextDay=d=>new Date(new Date(d+'T12:00:00Z').getTime()+86400000).toISOString().slice(0,10);
 const future=nextDay(today),later=new Date(future+'T12:00:00-05:00');
 async function wait(check,ms=60000){let last;const end=Date.now()+ms;while(Date.now()<end){try{if(await check())return;}catch(e){last=e;}await sleep(150);}throw new Error('Integration condition timed out: '+(last?.name??'false'));}
@@ -33,7 +34,7 @@ describe('T16 con PostgreSQL/RabbitMQ y T13/T14/T15/Gateway reales',{skip:!activ
   let store,core,broker,config,peers,auth,game,progress,api,gateway,progressEnv,apiEnv,authUrl,gameUrl,url,edge,peerUrl,progressUrl,authPool,progressPool;
   const processes=[],handles=[],snapshots=new Map();
   function launch(command,args,log,options={}){const fd=openSync(resolve('target',log),'w');handles.push(fd);const child=spawn(command,args,{stdio:['ignore',fd,fd],windowsHide:true,...options});processes.push(child);return child;}
-  async function stop(child){if(!child||child.exitCode!==null)return;const ended=once(child,'exit');let timer;child.kill('SIGTERM');try{await Promise.race([ended,new Promise(r=>{timer=setTimeout(()=>{child.kill('SIGKILL');r();},15000);})]);}finally{clearTimeout(timer);}}
+  async function stop(child){if(!child||child.exitCode!==null||child.signalCode!==null)return;const ended=once(child,'exit');let timer;child.kill('SIGTERM');try{await Promise.race([ended,new Promise(r=>{timer=setTimeout(()=>{child.kill('SIGKILL');r();},15000);})]);}finally{clearTimeout(timer);}}
   async function java(jar,args,log){return launch(env.NOTIF_TEST_JAVA,['-jar',jar,...args],log);}
   function ds(uri){const u=new URL(uri);return ['--spring.datasource.url=jdbc:postgresql://'+u.host+u.pathname+'?connectTimeout=2&socketTimeout=3','--spring.datasource.username=notification16','--spring.datasource.password='+env.NOTIF_TEST_PASSWORD,'--spring.flyway.user=notification16','--spring.flyway.password='+env.NOTIF_TEST_PASSWORD,'--spring.datasource.hikari.connection-timeout=1000'];}
   const sql=async(q,args=[])=> (await store.pool.query(q,args)).rows;
@@ -86,9 +87,11 @@ describe('T16 con PostgreSQL/RabbitMQ y T13/T14/T15/Gateway reales',{skip:!activ
     if(name==='game')game=child;else if(name==='progress')progress=child;else api=child;
     await ready(name==='game'?gameUrl:name==='progress'?progressUrl:url);
   }
-  if(events17)events17.register(()=>({store,core,broker,config,env,snapshots,sql,count,consume,publish,register,http,data,root,p,completed,today,future,later,wait,
+  const context=()=>({store,core,broker,config,env,snapshots,sql,count,consume,publish,register,http,data,root,p,completed,today,future,later,wait,
     authUrl,gameUrl,progressUrl,url,edge,progressEnv,launch,ds,
-    stopService:name=>stop({game,progress,notification:api}[name]),restartService}));
+    stopService:name=>stop({game,progress,notification:api}[name]),restartService});
+  if(events17)events17.register(context);
+  if(t23)t23.register(context);
 
   it('propietario, conteo, lectura idempotente y revocación a través del Gateway',async()=>{
     const a=await register(),b=await register(),e=root('player.level-up',a.id,{level:2,questId:randomUUID()});await publish(e);await publish(e);

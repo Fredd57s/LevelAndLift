@@ -54,3 +54,8 @@ python backend/infrastructure/integration/verify_profile.py
 ```
 
 Para actualizar el entorno local existente, aplicar con la cuenta de migración el esquema del perfil de T03 y `V2__conversation_profile_revision.sql` de IA; configurar `TRAINING_PROFILE_CONTEXT_TOKEN` dedicado en el archivo privado del entorno y reconstruir las imágenes de Entrenamientos e IA. No utiliza ni altera el token de las reservas HP.
+
+
+## T23: verificación automatizada aislada
+
+[El verificador T23](t23/README.md) cubre los cuatro servicios de Edith con PostgreSQL/RabbitMQ desechables, JUnit, pytest y Node. Ejecutar desde la raíz `./backend/infrastructure/integration/t23/verify.ps1`. Es independiente del entorno manual de este documento y no utiliza .env.integration ni Ollama.
