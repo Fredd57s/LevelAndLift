@@ -18,6 +18,7 @@ from .adapters.http import Auth, Context, Ollama
 from .adapters.postgres import Postgres
 from .core.models import Message, ServiceError
 from .core.service import AiService
+from .core.routine_drafts import RoutineDraftRequest, RoutineDraftService
 
 MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000, pattern=r"^[^\x00]+$")]
@@ -60,6 +61,7 @@ async def lifespan(app):
         app.state.auth = Auth(client, _url("AUTH_URL", "http://auth-service:8081"))
         app.state.service = AiService(store, context, generator, lambda: datetime.now(zone),
                                       timeout, min(timeout, 22))
+        app.state.routine_drafts = RoutineDraftService(context, generator, timeout)
         yield
 
 
@@ -107,6 +109,11 @@ async def chat(request: Request, body: ChatRequest, user: Identity):
         user[0], [Message(item.role, item.content) for item in body.messages], body.conversationId
     )
     return {"answer": answer, "conversationId": id_}
+
+
+@app.post("/api/ai/routine-draft")
+async def routine_draft(request: Request, body: RoutineDraftRequest, user: Identity):
+    return await request.app.state.routine_drafts.generate(*user, body)
 
 
 @app.get("/api/ai/conversations")

@@ -8,10 +8,10 @@ import java.util.List;
 public record ExerciseCatalogService(ExerciseCatalogPort catalog) implements ExerciseCatalogQuery {
     @Override
     public List<CatalogExercise> search(String owner, String query, CatalogExercise.MuscleGroup muscleGroup,
-                                        CatalogExercise.Equipment equipment, CatalogExercise.Type type) {
+                                        CatalogExercise.Equipment equipment, CatalogExercise.Type type, boolean publicOnly) {
         if (query.length() > 120 || query.indexOf(0) >= 0) {
             throw new IllegalArgumentException("Búsqueda inválida");
         }
-        return catalog.search(owner, CatalogExercise.searchName(query), muscleGroup, equipment, type);
+        return catalog.search(owner, CatalogExercise.searchName(query), muscleGroup, equipment, type, publicOnly);
     }
 }

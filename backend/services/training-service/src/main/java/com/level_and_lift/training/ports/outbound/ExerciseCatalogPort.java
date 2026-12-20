@@ -6,7 +6,7 @@ import java.util.Optional;
 
 public interface ExerciseCatalogPort {
     List<CatalogExercise> search(String owner, String name, CatalogExercise.MuscleGroup muscleGroup,
-                                 CatalogExercise.Equipment equipment, CatalogExercise.Type type);
+                                 CatalogExercise.Equipment equipment, CatalogExercise.Type type, boolean publicOnly);
 
     Optional<CatalogExercise> findVisible(String owner, String id);
 

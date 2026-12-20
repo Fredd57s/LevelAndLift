@@ -121,7 +121,8 @@ class GatewayTest {
                 "training POST /api/routine-templates/t/schedule",
                 "gamification GET /api/player/stats?userId=other", "gamification POST /api/player/recover",
                 "progress GET /api/progression", "ai POST /api/progression/recommendation",
-                "ai POST /api/ai/chat", "notification GET /api/notifications", "notification GET /api/notifications/unread-count", "notification GET /api/notifications/preferences",
+                "ai POST /api/ai/chat", "ai POST /api/ai/routine-draft",
+                "notification GET /api/notifications", "notification GET /api/notifications/unread-count", "notification GET /api/notifications/preferences",
                 "notification PUT /api/notifications/preferences", "notification PUT /api/notifications/n/read")) {
             var parts = route.split(" ");
             boolean anonymous = route.endsWith("/login") || route.endsWith("/register");

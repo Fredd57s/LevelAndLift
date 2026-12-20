@@ -15,7 +15,8 @@ public record ExerciseCatalogController(ExerciseCatalogQuery catalog) {
                                   @RequestParam(defaultValue = "") String q,
                                   @RequestParam(required = false) CatalogExercise.MuscleGroup muscleGroup,
                                   @RequestParam(required = false) CatalogExercise.Equipment equipment,
-                                  @RequestParam(required = false) CatalogExercise.Type type) {
-        return catalog.search(owner, q, muscleGroup, equipment, type);
+                                  @RequestParam(required = false) CatalogExercise.Type type,
+                                  @RequestParam(defaultValue = "false") boolean publicOnly) {
+        return catalog.search(owner, q, muscleGroup, equipment, type, publicOnly);
     }
 }

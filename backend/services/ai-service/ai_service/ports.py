@@ -6,7 +6,7 @@ from .core.models import Conversation, Message, Suggestion, ProfileContext
 
 
 class Generator(Protocol):
-    async def generate(self, messages: list[Message], timeout: float) -> str: ...
+    async def generate(self, messages: list[Message], timeout: float, *, schema: dict | None = None) -> str: ...
 
 
 class SportsContext(Protocol):
@@ -14,6 +14,8 @@ class SportsContext(Protocol):
 
     async def load(self, owner: UUID, token: str, quest_id: str | None,
                    exercise: str | None) -> dict: ...
+
+    async def public_catalog(self, token: str) -> list: ...
 
 
 class AiStore(Protocol):

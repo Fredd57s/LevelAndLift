@@ -46,23 +46,29 @@ class Ollama:
         except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
             return False
 
-    async def generate(self, messages: list[Message], timeout: float) -> str:
+    async def generate(self, messages: list[Message], timeout: float, *, schema: dict | None = None) -> str:
         if self.slot.locked():
             raise ServiceError(429, "Ollama está atendiendo otra solicitud. Intenta de nuevo")
         async with self.slot:
             try:
                 async with asyncio.timeout(timeout):
-                    response = await self.client.post(f"{self.url}/api/chat", timeout=timeout, json={
+                    request = {
                         "model": self.model,
                         "messages": [asdict(message) for message in messages],
                         "stream": False,
                         "options": {"temperature": 0.3, "num_ctx": 4096, "num_predict": 360},
-                    })
+                    }
+                    if schema is not None:
+                        request["format"] = schema
+                        request["options"] = {"temperature": 0, "num_ctx": 4096, "num_predict": 640}
+                    response = await self.client.post(f"{self.url}/api/chat", timeout=timeout, json=request)
                     response.raise_for_status()
                     payload = response.json()
                     content = payload["message"]["content"].strip()
                     if payload["done"] is not True or not content or len(content) > 4000 or "\0" in content:
                         raise ValueError("Respuesta inválida")
+                    if schema is not None and payload.get("done_reason") == "length":
+                        raise ValueError("Borrador incompleto")
                     return content
             except (httpx.HTTPError, TimeoutError, ValueError, AttributeError, TypeError, KeyError):
                 raise ServiceError(503, "Ollama no respondió a tiempo o devolvió una respuesta inválida") from None
@@ -130,6 +136,11 @@ class Context:
                 raise ServiceError(503, "Contexto de perfil inválido")
             clean["equipment"] = equipment
         return ProfileContext(revision, clean)
+
+    async def public_catalog(self, token: str) -> list:
+        return await self._read(
+            f"{self.training}/api/exercises?publicOnly=true", {"Authorization": token}, list
+        )
 
     async def load(self, owner: UUID, token: str, quest_id: str | None,
                    exercise: str | None) -> dict:
