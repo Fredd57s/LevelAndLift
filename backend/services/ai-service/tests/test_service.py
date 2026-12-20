@@ -11,12 +11,14 @@ import httpx
 from ai_service.adapters.http import Auth, Context, Ollama
 from ai_service.adapters.postgres import Postgres
 from ai_service.core.service import AiService
+from ai_service.core.routine_drafts import RoutineDraftService
 from ai_service.main import MODEL, app
 
 ALICE = UUID("099ee54d-e1ea-4e61-a20a-fe4b80a99101")
 BOB = UUID("099ee54d-e1ea-4e61-a20a-fe4b80a99102")
 ALICE_QUEST = "first-quest"
 CATALOG_EXERCISE = "d3439c8f-6f4b-4640-8b1d-240779690011"
+BODYWEIGHT_EXERCISE = "d3439c8f-6f4b-4640-8b1d-240779690002"
 CHAT = {"messages": [{"role": "user", "content": "¿Cómo organizo tres días?"}]}
 
 
@@ -29,6 +31,7 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.generated = []
         self.generation_mode = "valid"
+        self.draft_reply = '{"title":"Rutina de prueba","exercises":[{"exercise":1,"sets":2,"reps":8}]}'
         self.progress_available = True
         self.profile_revision = 0
         self.profile = {}
@@ -46,6 +49,7 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         app.state.service = AiService(self.store, context, generator,
                                       lambda: datetime(2027, 1, 4, tzinfo=ZoneInfo("America/Guayaquil")),
                                       90, 22)
+        app.state.routine_drafts = RoutineDraftService(context, generator, 90)
 
     async def asyncTearDown(self):
         await self.api.aclose()
@@ -75,6 +79,16 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                     {"questId": "other", "ownerId": str(BOB), "status": "COMPLETED",
                      "exercises": [{"name": "Ejercicio de Bob"}]},
                 ])
+            case "/api/exercises":
+                self.assertEqual(request.url.params.get("publicOnly"), "true")
+                return httpx.Response(200, json=[
+                    {"id": BODYWEIGHT_EXERCISE, "name": "Sentadilla libre", "custom": False,
+                     "muscleGroup": "LEGS", "equipment": "BODYWEIGHT", "type": "STRENGTH"},
+                    {"id": CATALOG_EXERCISE, "name": "Curl de bíceps", "custom": False,
+                     "muscleGroup": "ARMS", "equipment": "DUMBBELLS", "type": "STRENGTH"},
+                    {"id": str(BOB), "name": "Ejercicio privado", "custom": True,
+                     "muscleGroup": "ARMS", "equipment": "BODYWEIGHT", "type": "STRENGTH"},
+                ])
             case path if path.startswith("/internal/progress/metrics/"):
                 if request.headers.get("X-Service-Token") != "test-internal":
                     return httpx.Response(401)
@@ -89,6 +103,8 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
                 self.generated.append(json.loads(request.content))
                 if self.generation_mode == "offline":
                     raise httpx.ConnectError("offline")
+                if "format" in self.generated[-1]:
+                    return httpx.Response(200, json={"done": True, "message": {"content": self.draft_reply}})
                 content = ("Entrena para STRENGTH." if self.generation_mode == "profile-answer" else
                            "Entrena en días alternos." if self.generation_mode == "valid" else " ")
                 return httpx.Response(200, json={"done": True, "message": {"content": content}})
@@ -112,6 +128,50 @@ class AiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.generated[1]["messages"][1]["content"], CHAT["messages"][0]["content"])
         self.assertEqual((await self.api.delete(path, headers=auth("alice"))).status_code, 204)
         self.assertEqual((await self.api.get(path, headers=auth("alice"))).status_code, 404)
+
+    async def test_draft_uses_explicit_and_authorized_preferences_only(self):
+        path = "/api/ai/routine-draft"
+        self.profile = {"goal": "STRENGTH", "equipment": ["DUMBBELLS"], "availableDays": [1, 4], "minutesPerSession": 25}
+        self.draft_reply = '{"title":"Brazos","exercises":[{"exercise":2,"sets":3,"reps":8}]}'
+        response = await self.api.post(path, json={"goal": "MUSCLE_GAIN", "weekdays": [2, 6]}, headers=auth("alice"))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {
+            "title": "Brazos", "weekdays": [2, 6],
+            "exercises": [{"name": "Curl de bíceps", "catalogId": CATALOG_EXERCISE,
+                           "sets": 3, "reps": 8, "weightKg": 0}],
+        })
+        model_request = self.generated[-1]
+        criteria = json.loads(model_request["messages"][1]["content"])
+        self.assertEqual(criteria["goal"], "MUSCLE_GAIN")
+        self.assertEqual(criteria["minutesPerSession"], 25)
+        self.assertNotIn("privado", model_request["messages"][1]["content"])
+        self.assertNotIn(str(ALICE), model_request["messages"][1]["content"])
+        self.assertIn("format", model_request)
+        self.assertEqual(await self.store.conversations(ALICE, 10, 0), [])
+
+    async def test_invalid_draft_can_be_retried_and_does_not_call_planning(self):
+        path = "/api/ai/routine-draft"
+        self.assertEqual((await self.api.post(path, json={})).status_code, 401)
+        invalid = await self.api.post(path, json={"weekdays": [2, 2]}, headers=auth("alice"))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(self.generated, [])
+        for invalid_reply in (
+            '{',
+            '{"title":"Rutina","exercises":[]}',
+            '{"title":"Rutina","exercises":[{"exercise":2,"sets":2,"reps":8}]}',
+            '{"title":"Rutina","exercises":[{"exercise":1,"sets":"2","reps":8}]}',
+            '{"title":"Rutina","exercises":[{"exercise":1,"sets":2,"reps":8},{"exercise":1,"sets":2,"reps":8}]}',
+        ):
+            self.draft_reply = invalid_reply
+            rejected = await self.api.post(path, json={}, headers=auth("alice"))
+            self.assertEqual(rejected.status_code, 502, rejected.text)
+        self.generation_mode = "offline"
+        self.assertEqual((await self.api.post(path, json={}, headers=auth("alice"))).status_code, 503)
+        self.generation_mode = "valid"
+        self.draft_reply = '{"title":"Rutina","exercises":[{"exercise":1,"sets":2,"reps":8}]}'
+        retried = await self.api.post(path, json={}, headers=auth("alice"))
+        self.assertEqual(retried.status_code, 200, retried.text)
+        self.assertEqual(retried.json()["weekdays"], [1, 3, 5])
 
     async def test_invalid_request_and_provider_failures(self):
         path = "/api/ai/chat"

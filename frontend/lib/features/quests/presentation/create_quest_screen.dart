@@ -6,6 +6,7 @@ import '../../../core/network/training_api.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
 import '../data/training_repository.dart';
 import 'exercise_catalog_screen.dart';
+import 'routine_draft_screen.dart';
 import 'routine_templates_screen.dart';
 
 class CreateQuestScreen extends StatefulWidget {
@@ -52,6 +53,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
   String _requestKey = newRequestKey();
   String? _lastPayload;
   Map<String, dynamic>? _activeTemplate;
+  bool _aiDraft = false;
   bool get _editing => widget.initialQuest != null;
   bool get _templateEditor => widget.initialTemplate != null;
   bool get _canSelectTemplate => !_editing && !_templateEditor;
@@ -177,6 +179,44 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
     setState(() {
       _loadTargets(template, rendered: true);
       _activeTemplate = template;
+      _aiDraft = false;
+      _dirty = true;
+    });
+  }
+
+  Future<void> _generateDraft() async {
+    final draft = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RoutineDraftScreen(repository: _repository),
+      ),
+    );
+    if (!mounted || draft == null) return;
+    final days = (draft['weekdays'] as List).cast<int>();
+    final today = DateUtils.dateOnly(DateTime.now());
+    final suggestedDates =
+        days
+            .map(
+              (day) =>
+                  DateUtils.addDaysToDate(today, (day - today.weekday + 7) % 7),
+            )
+            .toList()
+          ..sort();
+    setState(() {
+      _loadTargets(draft, rendered: true);
+      _activeTemplate = null;
+      _aiDraft = true;
+      _mode = 1;
+      _date = suggestedDates.first;
+      _end = DateUtils.addDaysToDate(_date, 27);
+      _dates
+        ..clear()
+        ..addAll(
+          suggestedDates.map((date) => date.toIso8601String().substring(0, 10)),
+        );
+      _weekdays
+        ..clear()
+        ..addAll(days);
       _dirty = true;
     });
   }
@@ -322,6 +362,12 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                 icon: const Icon(Icons.bookmarks_outlined),
                 label: const Text('Usar plantilla'),
               ),
+            if (_canSelectTemplate)
+              TextButton.icon(
+                onPressed: _saving ? null : _generateDraft,
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('Generar rutina con IA'),
+              ),
             if (_activeTemplate != null)
               TextButton(
                 onPressed: _saving
@@ -341,6 +387,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             ),
             if (_canSelectTemplate)
               DropdownButtonFormField<int>(
+                key: ValueKey(_mode),
                 initialValue: _mode,
                 decoration: const InputDecoration(labelText: 'Programación'),
                 items: const [
@@ -512,6 +559,23 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       children: [
+                        if (_aiDraft && _targets.length > 1)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: IconButton(
+                              tooltip: 'Quitar ejercicio',
+                              icon: const Icon(Icons.remove_circle_outline),
+                              onPressed: () {
+                                setState(() {
+                                  _targets.remove(t);
+                                  _dirty = true;
+                                });
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => t.dispose(),
+                                );
+                              },
+                            ),
+                          ),
                         TextFormField(
                           controller: t.name,
                           maxLength: 120,
@@ -606,6 +670,8 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                     ? 'Guardando…'
                     : _editing || _templateEditor
                     ? 'Guardar cambios'
+                    : _aiDraft
+                    ? 'Confirmar y programar'
                     : 'Crear planificación',
               ),
             ),

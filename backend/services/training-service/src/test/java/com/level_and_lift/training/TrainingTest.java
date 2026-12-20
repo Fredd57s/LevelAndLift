@@ -234,6 +234,7 @@ class TrainingTest {
         String url = "/api/exercises?q=propio+t06";
         assertTrue(call(200, "GET", url, "", "alice").at("/0/custom").asBoolean());
         assertEquals(0, call(200, "GET", url, "", "bob").size());
+        assertEquals(0, call(200, "GET", url + "&publicOnly=true", "", "alice").size());
         String selected = first.replace("\"name\":\"Curl propio T06\"", "\"catalogId\":\"" + id + "\"");
         call(404, "POST", "/api/quests", selected, "bob");
     }

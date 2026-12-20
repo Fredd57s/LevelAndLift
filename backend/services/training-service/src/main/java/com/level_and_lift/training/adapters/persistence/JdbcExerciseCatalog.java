@@ -18,14 +18,14 @@ public record JdbcExerciseCatalog(JdbcTemplate db) implements ExerciseCatalogPor
 
     @Override
     public List<CatalogExercise> search(String owner, String name, CatalogExercise.MuscleGroup muscleGroup,
-                                        CatalogExercise.Equipment equipment, CatalogExercise.Type type) {
+                                        CatalogExercise.Equipment equipment, CatalogExercise.Type type, boolean publicOnly) {
         return db.query("""
             select * from exercise_catalog
-            where (owner_id is null or owner_id=?) and position(? in search_name)>0
+            where (owner_id is null or (owner_id=? and not ?)) and position(? in search_name)>0
               and muscle_group=coalesce(?,muscle_group) and equipment=coalesce(?,equipment)
               and exercise_type=coalesce(?,exercise_type)
             order by search_name, case when owner_id is null then 0 else 1 end, id limit 50
-            """, ROW, owner, name, code(muscleGroup), code(equipment), code(type));
+            """, ROW, owner, publicOnly, name, code(muscleGroup), code(equipment), code(type));
     }
 
     private static String code(Enum<?> value) {

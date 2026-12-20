@@ -13,7 +13,7 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/auth/logout | auth-service | Bearer | 204 |
 | GET /api/athlete/profile | training-service | Dueño desde Bearer | 200 perfil y versión |
 | PUT /api/athlete/profile | training-service | Campos opcionales, sharedFields y version | 200 perfil; 409 versión obsoleta |
-| GET /api/exercises | training-service | q, muscleGroup, equipment, type opcionales | 200 catálogo visible |
+| GET /api/exercises | training-service | q, muscleGroup, equipment, type, publicOnly opcionales | 200 catálogo visible |
 | GET /api/routine-templates | training-service | Sin cuerpo | 200 plantillas del atleta |
 | POST /api/routine-templates | training-service | title y exercises, o sourceQuestId con title opcional | 201 plantilla |
 | GET /api/routine-templates/{id} | training-service | Sin cuerpo | 200 plantilla |
@@ -33,17 +33,20 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
 | POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
+| POST /api/ai/routine-draft | ai-service | goal, weekdays y equipment opcionales | 200 borrador |
 | GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
 | PUT /api/notifications/{id}/read | notification-service | Sin cuerpo | 204 |
 | GET /api/notifications/unread-count | notification-service | Sin cuerpo | 200 objeto con unreadCount |
 | GET /api/notifications/preferences | notification-service | Sin cuerpo | 200 preferencias |
 | PUT /api/notifications/preferences | notification-service | Preferencias completas | 200 preferencias |
 
-Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de borradores con su consumidor en el PR de cada funcionalidad.
+Las respuestas 204 llevan cuerpo vacío.
 
 ## Catálogo de ejercicios
 
 `GET /api/exercises?q=biceps&muscleGroup=ARMS&equipment=DUMBBELLS&type=STRENGTH` busca por nombre sin distinguir mayúsculas ni tildes y combina los filtros presentes. Devuelve hasta 50 entradas con `id`, `name`, `muscleGroup`, `equipment`, `type` y `custom`. Incluye el catálogo común y los ejercicios personalizados del atleta autenticado.
+
+`publicOnly=true` limita la respuesta al catálogo común. IA usa esa opción para preparar borradores.
 
 En el cuerpo de planificación, un ejercicio del catálogo se envía como `{"catalogId":"d3439c8f-6f4b-4640-8b1d-240779690011","sets":3,"reps":10,"weightKg":8}`. El servicio valida que la entrada sea visible y copia su nombre en la sesión. Si llega un nombre y se omite `catalogId`, el servicio registra o reutiliza ese ejercicio personalizado dentro de la misma transacción. Sus filtros inicialmente tienen el valor `UNSPECIFIED`.
 
@@ -56,6 +59,14 @@ Una plantilla contiene `id`, `title`, `exercises` y `version`. Guarda solo los o
 Para programar, enviar `{"requestKey":"plantilla-enero-1","version":1,"dates":["2027-01-04","2027-01-06"]}` a `/api/routine-templates/{id}/schedule`. También admite los campos de recurrencia del planificador. Cada sesión recibe sus propios ejercicios y registros de ejecución. Una edición de la plantilla incrementa su versión y las sesiones ya creadas conservan sus objetivos.
 
 La edición y una nueva programación con una versión obsoleta devuelven 409. Repetir una programación exitosa con la misma clave, plantilla, versión y fechas devuelve las mismas sesiones, incluso si la plantilla se editó después. Cambiar la carga útil con la misma clave devuelve 409.
+
+## Borrador de rutina con IA
+
+`POST /api/ai/routine-draft` acepta un objeto como `{"goal":"STRENGTH","weekdays":[1,3],"equipment":["DUMBBELLS"]}`. Los campos omitidos usan las preferencias autorizadas del perfil deportivo. Sin esas preferencias se propone actividad general con peso corporal los lunes, miércoles y viernes. Los días son ISO y las preferencias explícitas solo se aplican a esa solicitud.
+
+Devuelve `title`, `weekdays` y hasta seis `exercises`, cada uno con `catalogId`, `name`, `sets`, `reps` y `weightKg`. IA valida el JSON de Ollama, verifica que la selección pertenezca al catálogo común y deja el peso en cero para la revisión. Un borrador inválido devuelve 502, Ollama indisponible devuelve 503 y el modelo ocupado devuelve 429.
+
+Flutter carga la propuesta en el mismo formulario de planificación. El atleta puede ajustar ejercicios, objetivos y fechas. Al pulsar **Confirmar y programar**, Flutter envía los datos revisados a `POST /api/planning/schedule` con su clave de reintento. La generación no persiste el borrador ni crea sesiones.
 
 ## Planificación y ejecución
 

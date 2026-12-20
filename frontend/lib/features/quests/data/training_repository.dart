@@ -67,6 +67,15 @@ class TrainingRepository {
     await api.request('POST', '/planning/schedule', body: body);
   }
 
+  Future<Map<String, dynamic>> routineDraft(
+    Map<String, dynamic> preferences,
+  ) async => await api.request(
+    'POST',
+    '/ai/routine-draft',
+    body: preferences,
+    timeout: const Duration(seconds: 110),
+  ) as Map<String, dynamic>;
+
   Future<List<Map<String, dynamic>>> templates() async =>
       (await api.request('GET', '/routine-templates') as List)
           .cast<Map<String, dynamic>>();

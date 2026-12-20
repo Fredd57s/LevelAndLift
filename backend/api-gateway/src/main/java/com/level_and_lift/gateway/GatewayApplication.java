@@ -77,6 +77,8 @@ public class GatewayApplication {
             .route("read", r -> r.method("PUT").and().path("/api/notifications/{id}/read")
                 .uri(config.target(config.notification())));
         if (config.mode() == Mode.SERVICES) {
+            routes.route("ai-routine-draft", r -> r.method("POST").and().path("/api/ai/routine-draft")
+                .metadata("response-timeout", 105000).uri(config.ai()));
             routes.route("templates", r -> r.method("GET", "POST").and().path("/api/routine-templates").uri(config.training()));
             routes.route("template", r -> r.method("GET", "PUT").and().path("/api/routine-templates/{id}").uri(config.training()));
             routes.route("schedule-template", r -> r.method("POST").and()
