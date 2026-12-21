@@ -21,11 +21,24 @@ class _SportsProfileScreenState extends State<SportsProfileScreen> {
   Set<String> _equipment = {};
   Set<String> _shared = {};
   bool _dirty = false;
+  String? _owner;
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final owner = context.watch<SportsProfileProvider>().owner;
+    if (owner == _owner) return;
+    _owner = owner;
+    _source = null;
+    _dirty = false;
+    _minutes.clear();
+    _goal = _experience = null;
+    _days = {};
+    _equipment = {};
+    _shared = {};
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<SportsProfileProvider>().load();
+      if (mounted && owner == _owner) {
+        context.read<SportsProfileProvider>().load();
+      }
     });
   }
 
@@ -77,6 +90,7 @@ class _SportsProfileScreenState extends State<SportsProfileScreen> {
 
   Future<void> _save(SportsProfileProvider provider) async {
     if (!_form.currentState!.validate()) return;
+    final owner = provider.owner;
     final saved = await provider.save(
       SportsProfile(
         version: _source!.version,
@@ -88,7 +102,12 @@ class _SportsProfileScreenState extends State<SportsProfileScreen> {
         sharedFields: _shared.toList(),
       ),
     );
-    if (!mounted || !saved) return;
+    if (!mounted ||
+        !saved ||
+        owner != provider.owner ||
+        provider.profile == null) {
+      return;
+    }
     setState(() => _apply(provider.profile!));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(

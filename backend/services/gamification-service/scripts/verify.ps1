@@ -53,7 +53,7 @@ try {
     $requestedRabbitPort = Get-FreeTestPort
     $containers += $rabbit
     & docker run -d --name $rabbit --label "level.game14-test=$nonce" --network $network -p "127.0.0.1:${requestedRabbitPort}:5672" -e RABBITMQ_DEFAULT_USER=game14 -e "RABBITMQ_DEFAULT_PASS=$password" -e RABBITMQ_DEFAULT_VHOST=levelandlift $RabbitImage | Out-Null; Assert-Exit 'RabbitMQ'
-    Wait-Container $pg @('pg_isready','-U','game14','-d','game14_test')
+    Wait-Container $pg @('pg_isready','-h','127.0.0.1','-U','game14','-d','game14_test')
     Wait-Container $rabbit @('rabbitmq-diagnostics','-q','check_port_listener','5672')
     $pgPort = ((& docker port $pg 5432/tcp | Select-Object -First 1) -split ':')[-1]; Assert-Exit 'PostgreSQL port'
     $rabbitPort = ((& docker port $rabbit 5672/tcp | Select-Object -First 1) -split ':')[-1]; Assert-Exit 'RabbitMQ port'

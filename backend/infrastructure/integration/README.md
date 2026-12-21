@@ -128,3 +128,7 @@ Se usó una copia limpia de `microservicios` en `3f71826`. La compilación Java 
 | Ollama | Chat, historial y sugerencia visibles. Con Ollama inaccesible, IA respondió 503. Entrenamientos siguió operativo y la salud de IA se recuperó al restaurar la conexión. |
 
 La demostración física de Android queda pendiente de un dispositivo autorizado. Esta corrida verificó PostgreSQL local. La verificación final de la entrega requiere repetirla con el código integrado de #23 y #24 y comprobar el entorno de Neon que se vaya a usar en la demostración.
+
+## T23: verificación automatizada aislada
+
+[El verificador T23](t23/README.md) cubre los cuatro servicios de Edith con PostgreSQL/RabbitMQ desechables, JUnit, pytest y Node. Ejecutar desde la raíz `./backend/infrastructure/integration/t23/verify.ps1`. Es independiente del entorno manual de este documento y no utiliza .env.integration ni Ollama.

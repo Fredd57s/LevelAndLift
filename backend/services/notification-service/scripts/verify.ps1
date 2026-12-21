@@ -5,9 +5,11 @@ param(
     [string]$RabbitImage = 'rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5'
 )
 $ErrorActionPreference='Stop'
+$windowsHost=[Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$npmCommand=if ($windowsHost) { 'npm.cmd' } else { 'npm' }
 $serviceRoot=Split-Path -Parent $PSScriptRoot
 $repoRoot=(Resolve-Path (Join-Path $serviceRoot '../../..')).Path
-if (-not $MavenCommand) { $MavenCommand=Join-Path $repoRoot 'backend/mvnw.cmd' }
+if (-not $MavenCommand) { $MavenCommand=Join-Path $repoRoot $(if ($windowsHost) {'backend/mvnw.cmd'} else {'backend/mvnw'}) }
 $nonce=[guid]::NewGuid().ToString('N').Substring(0,12)
 $network="level-notif16-net-$nonce"
 $pg="level-notif16-pg-$nonce"
@@ -45,10 +47,10 @@ try {
     Set-TestEnvironment NODE_USE_SYSTEM_CA '1'
     & docker info --format '{{.ServerVersion}}'; Assert-Exit 'Docker'
     & $PythonCommand -m venv target/verify-venv; Assert-Exit 'Python venv'
-    $python=Join-Path $serviceRoot 'target/verify-venv/Scripts/python.exe'
+    $python=Join-Path $serviceRoot $(if ($windowsHost) {'target/verify-venv/Scripts/python.exe'} else {'target/verify-venv/bin/python'})
     & $python -m pip install --disable-pip-version-check -r (Join-Path $repoRoot 'backend/services/progress-service/requirements.txt'); Assert-Exit 'Progress dependency installation'
-    & npm ci --no-audit --no-fund; Assert-Exit 'Node dependencies'
-    & npm test; Assert-Exit 'Notification unit tests'
+    & $npmCommand ci --no-audit --no-fund; Assert-Exit 'Node dependencies'
+    & $npmCommand test; Assert-Exit 'Notification unit tests'
     Push-Location (Join-Path $repoRoot 'backend/services/progress-service')
     try { & $python -m unittest discover -s tests -p 'test_*.py' -v; Assert-Exit 'Progress unit regression' } finally { Pop-Location }
     & docker network create --label "level.notif16-test=$nonce" $network | Out-Null; Assert-Exit 'Test network'; $networkCreated=$true
@@ -58,7 +60,7 @@ try {
     $rabbitPort=Free-Port
     $containers+=$rabbit
     & docker run -d --name $rabbit --label "level.notif16-test=$nonce" --network $network -p "127.0.0.1:${rabbitPort}:5672" -e RABBITMQ_DEFAULT_USER=notification16 -e "RABBITMQ_DEFAULT_PASS=$password" -e RABBITMQ_DEFAULT_VHOST=levelandlift $RabbitImage | Out-Null; Assert-Exit 'Test RabbitMQ'
-    Wait-Container $pg @('pg_isready','-U','notification16','-d','notification16_test')
+    Wait-Container $pg @('pg_isready','-h','127.0.0.1','-U','notification16','-d','notification16_test')
     Wait-Container $rabbit @('rabbitmq-diagnostics','-q','check_port_listener','5672')
     foreach ($db in @('auth16_test','game16_test','progress16_test')) {
         & docker exec $pg psql -v ON_ERROR_STOP=1 -U notification16 -d notification16_test -c "CREATE DATABASE $db;" | Out-Null; Assert-Exit 'Separate test database'
@@ -84,7 +86,7 @@ try {
     Set-TestEnvironment NOTIFICATION_MIGRATION_DATABASE_URL $dbUrl
     Set-TestEnvironment NOTIF_TEST_PROGRESS_ROOT (Join-Path $repoRoot 'backend/services/progress-service')
     Set-TestEnvironment NOTIF_TEST_PYTHON $python
-    $java=if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin/java.exe' } else { (Get-Command java).Source }
+    $java=if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME $(if ($windowsHost) {'bin/java.exe'} else {'bin/java'}) } else { (Get-Command java).Source }
     Set-TestEnvironment NOTIF_TEST_JAVA $java
     foreach ($module in @('services/auth-service','services/gamification-service','api-gateway')) {
         & $MavenCommand -f (Join-Path $repoRoot "backend/$module/pom.xml") -B -ntp package; Assert-Exit "Build/tests $module"
@@ -92,7 +94,7 @@ try {
     Set-TestEnvironment NOTIF_TEST_AUTH_JAR (Join-Path $repoRoot 'backend/services/auth-service/target/auth-service.jar')
     Set-TestEnvironment NOTIF_TEST_GAME_JAR (Join-Path $repoRoot 'backend/services/gamification-service/target/gamification-service.jar')
     Set-TestEnvironment NOTIF_TEST_GATEWAY_JAR (Join-Path $repoRoot 'backend/api-gateway/target/api-gateway.jar')
-    & npm run test:integration; Assert-Exit 'Real notification integration'
+    & $npmCommand run test:integration; Assert-Exit 'Real notification integration'
     & docker compose --project-directory $repoRoot --env-file (Join-Path $repoRoot '.env.example') --profile notification --profile progress --profile auth --profile gamification config --quiet; Assert-Exit 'Compose contract'
     & node src/cli.js migrate; Assert-Exit 'Migration CLI'
     if (-not $SkipImage) {

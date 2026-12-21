@@ -6,6 +6,7 @@ class ProgressSection<T> {
   T? value;
   String? problem;
   bool loading = false;
+  Future<void>? pending;
 }
 
 class ProgressionProvider extends ChangeNotifier {
@@ -35,6 +36,7 @@ class ProgressionProvider extends ChangeNotifier {
   bool suggesting = false;
   bool changingPlan = false;
   bool _disposed = false;
+  int _generation = 0;
   String? suggestionError;
   String? planningError;
   String? inboxActionError;
@@ -43,22 +45,53 @@ class ProgressionProvider extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void invalidate() {
+    _generation++;
+    suggesting = changingPlan = false;
+    for (final section in [overview, routineList, inbox]) {
+      section.loading = false;
+      section.pending = null;
+    }
+  }
+
+  void reset() {
+    invalidate();
+    for (final section in [overview, routineList, inbox]) {
+      section.value = null;
+      section.problem = null;
+    }
+    _recentSuggestions.clear();
+    suggesting = changingPlan = false;
+    suggestionError = planningError = inboxActionError = null;
+    _notify();
+  }
+
   Future<void> _load<T>(
     ProgressSection<T> section,
     Future<T> Function() fetch,
-  ) async {
-    if (section.loading) return;
+  ) {
+    if (_disposed) return Future.value();
+    if (section.loading) return section.pending ?? Future.value();
+    final generation = _generation;
     section.loading = true;
     section.problem = null;
     _notify();
-    try {
-      section.value = await fetch();
-    } catch (failure) {
-      section.problem = '$failure';
-    } finally {
-      section.loading = false;
-      _notify();
-    }
+    return section.pending = (() async {
+      try {
+        final value = await fetch();
+        if (!_disposed && generation == _generation) section.value = value;
+      } catch (failure) {
+        if (!_disposed && generation == _generation) {
+          section.problem = '$failure';
+        }
+      } finally {
+        if (!_disposed && generation == _generation) {
+          section.loading = false;
+          section.pending = null;
+          _notify();
+        }
+      }
+    })();
   }
 
   Future<void> loadSummary() async {
@@ -77,6 +110,7 @@ class ProgressionProvider extends ChangeNotifier {
     String? exercise,
   }) async {
     if (suggesting) return null;
+    final generation = _generation;
     suggesting = true;
     suggestionError = null;
     _notify();
@@ -85,14 +119,15 @@ class ProgressionProvider extends ChangeNotifier {
         questId: questId,
         exercise: exercise,
       );
+      if (_disposed || generation != _generation) return null;
       _recentSuggestions.removeWhere((saved) => saved['id'] == item['id']);
       _recentSuggestions.insert(0, item);
       return item;
     } catch (failure) {
-      suggestionError = '$failure';
+      if (generation == _generation) suggestionError = '$failure';
       return null;
     } finally {
-      suggesting = false;
+      if (generation == _generation) suggesting = false;
       _notify();
     }
   }
@@ -103,6 +138,7 @@ class ProgressionProvider extends ChangeNotifier {
     String? reason,
   }) async {
     if (changingPlan) return false;
+    final generation = _generation;
     changingPlan = true;
     planningError = null;
     _notify();
@@ -112,21 +148,24 @@ class ProgressionProvider extends ChangeNotifier {
       } else {
         await repository.pause(end, reason ?? 'PERSONAL');
       }
+      if (_disposed || generation != _generation) return false;
       await loadSummary();
-      return true;
+      return !_disposed && generation == _generation;
     } catch (failure) {
-      planningError = '$failure';
+      if (generation == _generation) planningError = '$failure';
       return false;
     } finally {
-      changingPlan = false;
+      if (generation == _generation) changingPlan = false;
       _notify();
     }
   }
 
   Future<void> read(Map<String, dynamic> message) async {
+    final generation = _generation;
     inboxActionError = null;
     try {
       await repository.read(message['id'] as String);
+      if (_disposed || generation != _generation) return;
       inbox.value = messages
           .map(
             (item) =>
@@ -134,7 +173,7 @@ class ProgressionProvider extends ChangeNotifier {
           )
           .toList();
     } catch (failure) {
-      inboxActionError = '$failure';
+      if (generation == _generation) inboxActionError = '$failure';
     }
     _notify();
   }

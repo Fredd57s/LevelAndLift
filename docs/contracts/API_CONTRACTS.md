@@ -29,8 +29,11 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/planning/pause | training-service | end, reason | 200 pausa |
 | POST /api/planning/resume | training-service | Sin cuerpo | 200 objeto con message |
 | GET /api/player/stats | gamification-service | Aceptar userId legado, resolver por sesión | 200 jugador |
+| GET /api/player/achievements | gamification-service | Dueño desde Bearer | 200 catálogo, fechas y estadísticas de logros |
+| GET /api/player/rewards | gamification-service | Dueño desde Bearer; sin cuerpo | 200 objeto con pendingCount; Cache-Control: no-store |
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
+| GET /api/progression/analytics | progress-service | start, end, groupBy, ejercicio opcional y paginación | 200 métricas, gráfico, historial y comparación por dueño |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
 | POST /api/ai/chat | ai-service | messages, conversationId opcional | 200 answer y conversationId |
 | GET /api/ai/conversations | ai-service | limit y offset opcionales | 200 lista del atleta |
@@ -143,3 +146,11 @@ Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollam
 Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFICATIONS.md) para la integración móvil de T22.
 
 El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](ATHLETE_PROFILE.md). IA consulta el contexto autorizado en cada solicitud y renueva el historial usado por el modelo cuando cambia la revisión del perfil.
+
+Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACHIEVEMENTS.md](ACHIEVEMENTS.md).
+
+Las consultas por periodo y ejercicio de T20 se detallan en [ADVANCED_STATISTICS.md](ADVANCED_STATISTICS.md). La ausencia de registros usa null/hasRecords=false; no se mezcla volumen con carga y repeticiones sin carga.
+
+El panel de Inicio/Progreso, sus fuentes, reintentos y la semántica de recompensas pendientes se describen en [SPORTS_DASHBOARD.md](SPORTS_DASHBOARD.md).
+
+La integración de ficha de Atleta, recuperación diaria, bandeja y preferencias se describe en [ATHLETE_NOTIFICATIONS.md](ATHLETE_NOTIFICATIONS.md). T22 reutiliza los contratos existentes, sin endpoints ni migraciones nuevos.
