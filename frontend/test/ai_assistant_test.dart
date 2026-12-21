@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:level_and_lift_app/core/presentation/ai_response_text.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -48,7 +51,7 @@ class _ChatRepository extends AiChatRepository {
     id: id,
     messages: [
       const AiChatMessage(role: 'user', content: 'Pregunta anterior'),
-      const AiChatMessage(role: 'assistant', content: 'Respuesta anterior'),
+      const AiChatMessage(role: 'assistant', content: '**Respuesta anterior**'),
     ],
   );
 
@@ -83,6 +86,23 @@ class _DraftRepository extends TrainingRepository {
 }
 
 void main() {
+  test('Presenta Markdown de IA como texto con párrafos y listas', () {
+    final formatted = aiResponseText(
+      '# Día 1\n\n**Fuerza** y _movilidad_.\n\n'
+      '* Sentadillas\n* **Flexiones**\n\n'
+      '1. Descansa 30–60 segundos\n2. Repite 3 × 10\n\n'
+      '---\n\n> Mantén el control. [Más información](https://example.org)',
+    );
+
+    expect(
+      formatted,
+      'Día 1\n\nFuerza y movilidad.\n\n'
+      '• Sentadillas\n• Flexiones\n\n'
+      '1. Descansa 30–60 segundos\n2. Repite 3 × 10\n\n'
+      'Mantén el control. Más información',
+    );
+  });
+
   tearDown(ApiSession.clear);
 
   test(

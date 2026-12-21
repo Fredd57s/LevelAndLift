@@ -216,22 +216,66 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CheckboxListTile).first);
       await tester.pumpAndSettle();
-      await reveal(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), '5');
+      final minutes = find.widgetWithText(
+        TextFormField,
+        'Minutos por sesión (10–180)',
+      );
+      await reveal(minutes);
+      await tester.enterText(minutes, '5');
       await reveal(find.text('Guardar perfil'));
       await tester.tap(find.text('Guardar perfil'));
       await tester.pumpAndSettle();
       expect(repo.saves, 0);
       expect(find.text('Indica un entero entre 10 y 180.'), findsOneWidget);
-      await reveal(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), '45');
+      await reveal(minutes);
+      await tester.enterText(minutes, '45');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final lowImpact = find.widgetWithText(FilterChip, 'Bajo impacto');
+      final adaptationConsent = find.widgetWithText(
+        CheckboxListTile,
+        'Compartir adaptaciones con el asistente',
+      );
+      await reveal(lowImpact);
+      await tester.tap(lowImpact);
+      await tester.pumpAndSettle();
+      await reveal(adaptationConsent);
+      expect(tester.widget<CheckboxListTile>(adaptationConsent).value, isFalse);
+      await tester.tap(adaptationConsent);
+      await tester.pumpAndSettle();
+      final notes = find.widgetWithText(
+        TextFormField,
+        'Describe tus limitaciones (opcional)',
+      );
+      final notesConsent = find.widgetWithText(
+        CheckboxListTile,
+        'Compartir mi descripción con el asistente',
+      );
+      await reveal(notes);
+      await tester.enterText(
+        notes,
+        '  Prefiero evitar los saltos.\nNecesito pausas.  ',
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await reveal(notesConsent);
+      expect(tester.widget<CheckboxListTile>(notesConsent).value, isFalse);
+      await tester.tap(notesConsent);
+      await tester.pumpAndSettle();
       await reveal(find.text('Guardar perfil'));
       await tester.tap(find.text('Guardar perfil'));
       await tester.pumpAndSettle();
       expect(repo.saves, 1);
       expect(repo.value.goal, 'STRENGTH');
       expect(repo.value.minutesPerSession, 45);
-      expect(repo.value.sharedFields, ['goal']);
+      expect(repo.value.trainingAdaptations, ['LOW_IMPACT']);
+      const savedNotes = 'Prefiero evitar los saltos.\nNecesito pausas.';
+      expect(repo.value.trainingAdaptationNotes, savedNotes);
+      expect(repo.value.sharedFields, [
+        'goal',
+        'trainingAdaptations',
+        'trainingAdaptationNotes',
+      ]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await open();
@@ -243,6 +287,23 @@ void main() {
             .value,
         isTrue,
       );
+      await reveal(lowImpact);
+      expect(tester.widget<FilterChip>(lowImpact).selected, isTrue);
+      await reveal(adaptationConsent);
+      expect(tester.widget<CheckboxListTile>(adaptationConsent).value, isTrue);
+      await reveal(notes);
+      expect(tester.widget<TextFormField>(notes).controller!.text, savedNotes);
+      await tester.enterText(notes, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await reveal(notesConsent);
+      expect(tester.widget<CheckboxListTile>(notesConsent).value, isFalse);
+      expect(tester.widget<CheckboxListTile>(notesConsent).onChanged, isNull);
+      await reveal(find.text('Guardar perfil'));
+      await tester.tap(find.text('Guardar perfil'));
+      await tester.pumpAndSettle();
+      expect(repo.value.trainingAdaptationNotes, isNull);
+      expect(repo.value.sharedFields, ['goal', 'trainingAdaptations']);
       await tester.pumpWidget(const SizedBox());
       provider.dispose();
       auth.dispose();

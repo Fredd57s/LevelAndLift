@@ -37,7 +37,9 @@ Respuesta: los campos anteriores, `ownerId`, `version: 1` y `updatedAt` UTC del 
 | availableDays | [] o días ISO únicos 1=lunes…7=domingo; el servidor ordena la lista |
 | minutesPerSession | null o entero de 10 a 180 |
 | equipment | subconjunto sin duplicados de BODYWEIGHT, DUMBBELLS, BARBELL, RESISTANCE_BANDS, MACHINES, KETTLEBELL, BENCH, PULL_UP_BAR |
-| sharedFields | subconjunto sin duplicados de goal, experience, availability, equipment; solo grupos con datos |
+| trainingAdaptations | subconjunto sin duplicados de LOW_IMPACT, SEATED, LIMITED_RANGE, NO_ADDED_LOAD, MORE_REST, OTHER_ADAPTATION |
+| trainingAdaptationNotes | texto opcional de hasta 1000 caracteres. Vacío o espacios equivale a null |
+| sharedFields | subconjunto sin duplicados de goal, experience, availability, equipment, trainingAdaptations, trainingAdaptationNotes. Solo grupos con datos |
 
 La disponibilidad representa preferencias semanales, **no crea sesiones ni cambia su calendario o zona horaria**.
 
@@ -55,7 +57,9 @@ Para el ejemplo anterior devuelve exactamente:
 
 Sin consentimiento devuelve `context: {}` con la revisión actual. Un perfil aún no creado devuelve `{"context":{},"revision":0}`. `context` nunca incluye nombre, identidad, versión, metadatos ni campos no autorizados. `revision` va fuera del contexto y no se entrega al modelo. El grupo `availability` permite solo los días y minutos presentes. Usa `no-store`.
 
-T04 obtiene el UUID de T13 y consulta este endpoint para cada chat o recomendación. Su adaptador vuelve a validar tipos y valores y elimina campos fuera de la lista permitida. Solo entrega `context` al modelo como datos del sistema. Si falta el secreto, el servicio está caído o el formato no es válido, devuelve 503 antes de llamar al modelo. Nunca acepta el perfil desde Flutter.
+T04 obtiene el UUID de T13 y consulta este endpoint para cada chat, recomendación o borrador de rutina. Su adaptador vuelve a validar tipos y valores y elimina campos fuera de la lista permitida. Si falta el secreto, el servicio está caído o el formato no es válido, devuelve 503 antes de llamar al modelo. Nunca acepta el perfil desde Flutter.
+
+El permiso de `trainingAdaptationNotes` es independiente de las opciones de adaptación. El texto autorizado se envía como datos en el mensaje de usuario del modelo. El chat guarda la pregunta original sin adjuntar el texto del perfil. Retirar el permiso afecta las consultas siguientes.
 
 Cada conversación persistida tiene `profile_revision`. Si el perfil o su consentimiento cambian, T04 descarta el historial anterior para generar la siguiente respuesta y comienza con la pregunta actual. El identificador de la conversación y su dueño se conservan. Las conversaciones sin ID empiezan con la última pregunta; no importan historial de asistentes desde el cliente. Esto evita reintroducir datos antiguos desde otro dispositivo o tras un reinicio. Los mensajes anteriores siguen siendo información ya enviada: no se puede retirarla de un modelo que ya la recibió.
 

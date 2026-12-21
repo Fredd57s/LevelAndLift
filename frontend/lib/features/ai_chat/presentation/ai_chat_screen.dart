@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/presentation/ai_response_text.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
@@ -241,7 +242,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 SelectableText(
-                                  message.content,
+                                  message.isUser
+                                      ? message.content
+                                      : aiResponseText(message.content),
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 15,

@@ -17,6 +17,22 @@ class ProgressionProvider extends ChangeNotifier {
   final routineList = ProgressSection<List<Map<String, dynamic>>>();
   final inbox = ProgressSection<List<Map<String, dynamic>>>();
   Map<String, dynamic> get data => overview.value ?? const {};
+  Iterable<Map<String, dynamic>> get pauses =>
+      (data['pauses'] as List? ?? []).whereType<Map<String, dynamic>>();
+  bool get planningPaused {
+    final today = data['today'] as String?;
+    if (today == null) return false;
+    return pauses.any((pause) {
+      final start = pause['start'] as String?;
+      final end = pause['end'] as String?;
+      final resumedOn = pause['resumedOn'] as String?;
+      return start != null &&
+          start.compareTo(today) <= 0 &&
+          (end == null || end.compareTo(today) >= 0) &&
+          (resumedOn == null || resumedOn.compareTo(today) > 0);
+    });
+  }
+
   List<Map<String, dynamic>> get quests => routineList.value ?? const [];
   List<Map<String, dynamic>> get messages => inbox.value ?? const [];
   bool get loading => overview.loading || routineList.loading;
@@ -34,7 +50,8 @@ class ProgressionProvider extends ChangeNotifier {
 
   final _recentSuggestions = <Map<String, dynamic>>[];
   bool suggesting = false;
-  bool changingPlan = false;
+  Object? _planChange;
+  bool get changingPlan => _planChange != null;
   bool _disposed = false;
   int _generation = 0;
   String? suggestionError;
@@ -47,7 +64,7 @@ class ProgressionProvider extends ChangeNotifier {
 
   void invalidate() {
     _generation++;
-    suggesting = changingPlan = false;
+    suggesting = false;
     for (final section in [overview, routineList, inbox]) {
       section.loading = false;
       section.pending = null;
@@ -56,12 +73,12 @@ class ProgressionProvider extends ChangeNotifier {
 
   void reset() {
     invalidate();
+    _planChange = null;
     for (final section in [overview, routineList, inbox]) {
       section.value = null;
       section.problem = null;
     }
     _recentSuggestions.clear();
-    suggesting = changingPlan = false;
     suggestionError = planningError = inboxActionError = null;
     _notify();
   }
@@ -136,10 +153,12 @@ class ProgressionProvider extends ChangeNotifier {
     bool resume = false,
     String? end,
     String? reason,
+    Future<void> Function()? refresh,
   }) async {
-    if (changingPlan) return false;
-    final generation = _generation;
-    changingPlan = true;
+    if (_disposed || changingPlan) return false;
+    final operation = Object();
+    _planChange = operation;
+    bool isCurrent() => !_disposed && identical(_planChange, operation);
     planningError = null;
     _notify();
     try {
@@ -148,15 +167,17 @@ class ProgressionProvider extends ChangeNotifier {
       } else {
         await repository.pause(end, reason ?? 'PERSONAL');
       }
-      if (_disposed || generation != _generation) return false;
-      await loadSummary();
-      return !_disposed && generation == _generation;
+      if (!isCurrent()) return false;
+      await (refresh ?? loadSummary)();
+      return isCurrent();
     } catch (failure) {
-      if (generation == _generation) planningError = '$failure';
+      if (isCurrent()) planningError = '$failure';
       return false;
     } finally {
-      if (generation == _generation) changingPlan = false;
-      _notify();
+      if (isCurrent()) {
+        _planChange = null;
+        _notify();
+      }
     }
   }
 

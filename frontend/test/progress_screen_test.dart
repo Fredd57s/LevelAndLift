@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:level_and_lift_app/core/navigation/app_routes.dart';
 import 'package:level_and_lift_app/features/notifications/domain/notification.dart';
 import 'package:level_and_lift_app/features/notifications/data/notifications_repository.dart';
@@ -16,12 +18,18 @@ import 'package:level_and_lift_app/features/rpg_engine/presentation/screens/prog
 
 class _Repository extends ProgressionRepository {
   int inboxCalls = 0;
+  int planWrites = 0;
+  Completer<void>? writeGate;
+  Completer<void>? overviewGate;
   bool inboxAvailable = false;
   bool progressAvailable = true;
   bool paused = false;
+  bool resumed = false;
 
   @override
   Future<Map<String, dynamic>> overview() async {
+    final gate = overviewGate;
+    if (gate != null) await gate.future;
     if (!progressAvailable) {
       throw StateError('Progreso temporalmente fuera de línea');
     }
@@ -34,7 +42,12 @@ class _Repository extends ProgressionRepository {
         'plannedDaysThisWeek': 4,
       },
       'pauses': [
-        if (paused) {'start': '2026-12-16', 'end': null},
+        if (paused || resumed)
+          {
+            'start': '2026-12-16',
+            'end': null,
+            'resumedOn': resumed ? '2026-12-16' : null,
+          },
       ],
     };
   }
@@ -42,9 +55,23 @@ class _Repository extends ProgressionRepository {
   @override
   Future<List<Map<String, dynamic>>> quests() async => [];
   @override
-  Future<void> pause(String? end, String reason) async => paused = true;
+  Future<void> pause(String? end, String reason) async {
+    planWrites++;
+    final gate = writeGate;
+    if (gate != null) await gate.future;
+    paused = true;
+    resumed = false;
+  }
+
   @override
-  Future<void> resume() async => paused = false;
+  Future<void> resume() async {
+    planWrites++;
+    final gate = writeGate;
+    if (gate != null) await gate.future;
+    paused = false;
+    resumed = true;
+  }
+
   @override
   Future<List<Map<String, dynamic>>> messages() async {
     inboxCalls++;
@@ -153,15 +180,49 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(pause);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pausar'));
+    final confirm = find.text('Pausar');
+    repo.writeGate = Completer<void>();
+    await tester.tap(confirm);
+    final updating = find.widgetWithText(OutlinedButton, 'Actualizando…');
+    final resuming = find.text('Reanudar planificación');
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(updating).onPressed, isNull);
+    await tester.tap(updating);
+    expect(repo.planWrites, 1);
+    repo.overviewGate = Completer<void>();
+    repo.writeGate!.complete();
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(updating).onPressed, isNull);
+    expect(resuming, findsNothing);
+    repo.overviewGate!.complete();
     await tester.pumpAndSettle();
     expect(repo.paused, isTrue);
-    final resume = find.text('Reanudar planificación');
+    final resume = resuming;
     await tester.ensureVisible(resume);
     await tester.pumpAndSettle();
+    repo.writeGate = Completer<void>();
     await tester.tap(resume);
     await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(updating).onPressed, isNull);
+    await tester.tap(updating);
+    expect(repo.planWrites, 2);
+    repo.overviewGate = Completer<void>();
+    repo.writeGate!.complete();
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(updating).onPressed, isNull);
+    expect(pause, findsNothing);
+    repo.overviewGate!.complete();
+    await tester.pumpAndSettle();
     expect(repo.paused, isFalse);
+    expect(resume, findsNothing);
+    expect(pause, findsOneWidget);
+    expect(find.text('Tu planificación está pausada.'), findsNothing);
+    final history = find.text('Historial de pausas');
+    await tester.ensureVisible(history);
+    await tester.pumpAndSettle();
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Reanudada el'), findsOneWidget);
     expect(repo.inboxCalls, 0);
   });
 }

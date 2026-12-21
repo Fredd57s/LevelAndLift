@@ -107,11 +107,12 @@ class Context:
         revision, values = envelope.get("revision"), envelope.get("context")
         if type(revision) is not int or revision < 0 or not isinstance(values, dict):
             raise ServiceError(503, "Contexto de perfil inválido")
-        # Independent allowlist at the model boundary; never accept identifiers or free text.
+        # Independent allowlist at the model boundary, including separately authorized notes.
         choices = {
             "goal": {"GENERAL_FITNESS", "STRENGTH", "MUSCLE_GAIN", "ENDURANCE", "MOBILITY"},
             "experience": {"BEGINNER", "INTERMEDIATE", "ADVANCED"},
             "equipment": {"BODYWEIGHT", "DUMBBELLS", "BARBELL", "RESISTANCE_BANDS", "MACHINES", "KETTLEBELL", "BENCH", "PULL_UP_BAR"},
+            "trainingAdaptations": {"LOW_IMPACT", "SEATED", "LIMITED_RANGE", "NO_ADDED_LOAD", "MORE_REST", "OTHER_ADAPTATION"},
         }
         clean = {}
         for key in ("goal", "experience"):
@@ -130,11 +131,21 @@ class Context:
             if type(minutes) is not int or not 10 <= minutes <= 180:
                 raise ServiceError(503, "Contexto de perfil inválido")
             clean["minutesPerSession"] = minutes
-        if "equipment" in values:
-            equipment = values["equipment"]
-            if not isinstance(equipment, list) or len(equipment) > 8 or any(not isinstance(e, str) or e not in choices["equipment"] for e in equipment) or len(set(equipment)) != len(equipment):
+        for key in ("equipment", "trainingAdaptations"):
+            if key in values:
+                items = values[key]
+                if (not isinstance(items, list) or len(items) > len(choices[key])
+                        or any(not isinstance(item, str) or item not in choices[key] for item in items)
+                        or len(set(items)) != len(items)):
+                    raise ServiceError(503, "Contexto de perfil inválido")
+                clean[key] = items
+        if "trainingAdaptationNotes" in values:
+            notes = values["trainingAdaptationNotes"]
+            if (not isinstance(notes, str) or not notes.strip() or len(notes) > 1000
+                    or any((ord(char) < 32 and char not in "\n\r\t")
+                           or 127 <= ord(char) <= 159 or 0xD800 <= ord(char) <= 0xDFFF for char in notes)):
                 raise ServiceError(503, "Contexto de perfil inválido")
-            clean["equipment"] = equipment
+            clean["trainingAdaptationNotes"] = notes
         return ProfileContext(revision, clean)
 
     async def public_catalog(self, token: str) -> list:

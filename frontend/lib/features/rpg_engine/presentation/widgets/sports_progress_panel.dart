@@ -17,15 +17,7 @@ class SportsProgressPanel extends StatelessWidget {
     final data = state.value;
     final compliance = data?['compliance'] as Map<String, dynamic>?;
     final today = data?['today'] as String?;
-    final pauses = (data?['pauses'] as List? ?? [])
-        .whereType<Map<String, dynamic>>();
-    final paused =
-        today != null &&
-        pauses.any(
-          (p) =>
-              '${p['start']}'.compareTo(today) <= 0 &&
-              (p['end'] == null || '${p['end']}'.compareTo(today) >= 0),
-        );
+    final paused = dashboard.progress.planningPaused;
     return LiftPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

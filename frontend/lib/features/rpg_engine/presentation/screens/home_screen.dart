@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/navigation/app_routes.dart';
+import '../../../../core/presentation/ai_response_text.dart';
 import '../../../../core/widgets/custom_nav_bar.dart';
 import '../../../../core/widgets/lift_theme.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -210,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             if (suggestion != null) ...[
                               const SizedBox(height: 12),
                               Text(
-                                '${suggestion['title']}',
+                                aiResponseText('${suggestion['title']}'),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -220,7 +221,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               const SizedBox(height: 9),
                             Text(
                               suggestion != null
-                                  ? '${suggestion['recommendation']}'
+                                  ? aiResponseText(
+                                      '${suggestion['recommendation']}',
+                                    )
                                   : _state.progress.overview.problem != null ||
                                         _state.progress.data['aiAvailable'] ==
                                             false

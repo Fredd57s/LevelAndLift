@@ -28,6 +28,14 @@ abstract final class LiftTheme {
       error: health,
     ),
     scaffoldBackgroundColor: background,
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: const PredictiveBackPageTransitionsBuilder(
+          fallbackColor: background,
+        ),
+      },
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: background,
       foregroundColor: text,

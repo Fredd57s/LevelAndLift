@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../core/network/training_api.dart';
+import '../../../core/presentation/ai_response_text.dart';
 import '../../../core/widgets/custom_nav_bar.dart';
 import '../../../core/widgets/lift_theme.dart';
 import '../data/training_repository.dart';
@@ -213,6 +214,8 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
             .toList()
           ..sort();
     _loadTargets(draft, rendered: rendered);
+    final title = aiResponseText(_title.text).replaceAll(RegExp(r'\s+'), ' ');
+    _title.text = title.isEmpty ? 'Rutina sugerida' : title;
     _activeTemplate = null;
     _aiDraft = true;
     _mode = 1;
@@ -722,6 +725,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 12),
                         TextFormField(
                           controller: t.sets,
                           keyboardType: TextInputType.number,
@@ -730,6 +734,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                           ),
                           validator: (v) => _integer(v, 100),
                         ),
+                        const SizedBox(height: 12),
                         TextFormField(
                           controller: t.reps,
                           keyboardType: TextInputType.number,
@@ -738,6 +743,7 @@ class _CreateQuestScreenState extends State<CreateQuestScreen> {
                           ),
                           validator: (v) => _integer(v, 1000),
                         ),
+                        const SizedBox(height: 12),
                         TextFormField(
                           controller: t.weight,
                           keyboardType: const TextInputType.numberWithOptions(

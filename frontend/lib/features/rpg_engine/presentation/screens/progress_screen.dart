@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/widgets/custom_nav_bar.dart';
 import '../../../../core/navigation/app_routes.dart';
+import '../../../../core/presentation/ai_response_text.dart';
 import '../../../../core/widgets/lift_theme.dart';
 import '../../data/progression_repository.dart';
 import '../providers/progression_provider.dart';
@@ -72,35 +73,36 @@ class _ProgressScreenState extends State<ProgressScreen> {
   }
 
   String _date(DateTime d) => d.toIso8601String().substring(0, 10);
-  Future<void> _showSuggestion(Map<String, dynamic> suggestion) =>
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => Theme(
-          data: LiftTheme.data,
-          child: AlertDialog(
-            title: Text('${suggestion['title'] ?? 'Sugerencia'}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText('${suggestion['recommendation']}'),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Revisa la propuesta antes de aplicarla. Tu rutina no se modifica automáticamente.',
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cerrar'),
+  Future<void> _showSuggestion(
+    Map<String, dynamic> suggestion,
+  ) => showDialog<void>(
+    context: context,
+    builder: (ctx) => Theme(
+      data: LiftTheme.data,
+      child: AlertDialog(
+        title: Text(aiResponseText('${suggestion['title'] ?? 'Sugerencia'}')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(aiResponseText('${suggestion['recommendation']}')),
+              const SizedBox(height: 12),
+              const Text(
+                'Revisa la propuesta antes de aplicarla. Tu rutina no se modifica automáticamente.',
               ),
             ],
           ),
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    ),
+  );
   Future<void> _recommend({String? exercise}) async {
     final result = await _state.recommend(
       questId: exercise == null ? _questId : null,
@@ -119,8 +121,10 @@ class _ProgressScreenState extends State<ProgressScreen> {
   }
 
   Future<void> _pause() async {
+    if (_state.changingPlan) return;
     DateTime? end;
     var reason = 'PERSONAL';
+    var submitted = false;
     final today =
         DateTime.tryParse(_state.data['today'] as String? ?? '') ??
         DateUtils.dateOnly(DateTime.now());
@@ -186,7 +190,13 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 child: const Text('Cancelar'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: submitted
+                    ? null
+                    : () {
+                        if (submitted || _state.changingPlan) return;
+                        update(() => submitted = true);
+                        Navigator.pop(ctx, true);
+                      },
                 child: const Text('Pausar'),
               ),
             ],
@@ -194,12 +204,12 @@ class _ProgressScreenState extends State<ProgressScreen> {
         ),
       ),
     );
-    if (confirmed == true) {
-      final changed = await _state.changePlan(
+    if (confirmed == true && mounted) {
+      await _state.changePlan(
         end: end == null ? null : _date(end!),
         reason: reason,
+        refresh: _refreshProfile,
       );
-      if (changed && mounted) await _refreshProfile();
     }
   }
 
@@ -370,15 +380,8 @@ class _ProgressScreenState extends State<ProgressScreen> {
   }
 
   Widget _plan() {
-    final data = _state.data;
-    final today = data['today'] as String? ?? _date(DateTime.now());
-    final pauses = (data['pauses'] as List? ?? [])
-        .whereType<Map<String, dynamic>>();
-    final active = pauses.any(
-      (pause) =>
-          '${pause['start']}'.compareTo(today) <= 0 &&
-          (pause['end'] == null || '${pause['end']}'.compareTo(today) >= 0),
-    );
+    final pauses = _state.pauses;
+    final active = _state.planningPaused;
     return LiftPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -407,8 +410,10 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 ? null
                 : () async {
                     if (active) {
-                      final changed = await _state.changePlan(resume: true);
-                      if (changed && mounted) await _refreshProfile();
+                      await _state.changePlan(
+                        resume: true,
+                        refresh: _refreshProfile,
+                      );
                     } else {
                       await _pause();
                     }
@@ -430,9 +435,16 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 for (final pause in pauses)
                   ListTile(
                     title: Text(
-                      '${LiftTheme.dateLabel(pause['start'])} — '
-                      '${pause['end'] == null ? 'sin fecha de fin' : LiftTheme.dateLabel(pause['end'])}',
+                      pause['resumedOn'] != null
+                          ? 'Desde ${LiftTheme.dateLabel(pause['start'])}'
+                          : '${LiftTheme.dateLabel(pause['start'])} — '
+                                '${pause['end'] == null ? 'sin fecha de fin' : LiftTheme.dateLabel(pause['end'])}',
                     ),
+                    subtitle: pause['resumedOn'] == null
+                        ? null
+                        : Text(
+                            'Reanudada el ${LiftTheme.dateLabel(pause['resumedOn'])}',
+                          ),
                   ),
               ],
             ),

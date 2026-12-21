@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:level_and_lift_app/features/achievements/data/achievements_repository.dart';
 import 'package:level_and_lift_app/features/achievements/domain/achievement.dart';
 import 'package:level_and_lift_app/core/widgets/custom_nav_bar.dart';
+import 'package:level_and_lift_app/core/widgets/lift_theme.dart';
+import 'package:level_and_lift_app/main.dart';
 import 'package:level_and_lift_app/core/navigation/app_routes.dart';
 import 'package:level_and_lift_app/app/app_router.dart';
 import 'package:level_and_lift_app/features/auth/domain/user_entity.dart';
@@ -54,6 +56,35 @@ class LocalAuth extends AuthProvider {
 }
 
 void main() {
+  testWidgets('La navegación usa el fondo oscuro de la aplicación', (
+    tester,
+  ) async {
+    final auth = LocalAuth();
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>.value(
+        value: auth,
+        child: const LevelAndLiftApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final navigator = find.byType(Navigator);
+    final theme = Theme.of(tester.element(navigator));
+    expect(theme.scaffoldBackgroundColor, LiftTheme.background);
+    final transition =
+        theme.pageTransitionsTheme.builders[TargetPlatform.android]
+            as PredictiveBackPageTransitionsBuilder;
+    expect(transition.fallbackColor, LiftTheme.background);
+    final backdrop = find.ancestor(
+      of: navigator,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ColoredBox && widget.color == LiftTheme.background,
+      ),
+    );
+    expect(backdrop, findsOneWidget);
+  });
+
   testWidgets(
     'Crear planificación abre el formulario con el router real y acepta el resultado bool',
     (tester) async {
