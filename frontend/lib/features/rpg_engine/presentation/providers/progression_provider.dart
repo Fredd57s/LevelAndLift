@@ -2,41 +2,124 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/progression_repository.dart';
 
+class ProgressSection<T> {
+  T? value;
+  String? problem;
+  bool loading = false;
+  Future<void>? pending;
+}
+
 class ProgressionProvider extends ChangeNotifier {
   final ProgressionRepository repository;
   ProgressionProvider(this.repository);
-  Map<String, dynamic> data = {};
-  List<Map<String, dynamic>> quests = [];
-  List<Map<String, dynamic>> messages = [];
-  bool loading = false;
+
+  final overview = ProgressSection<Map<String, dynamic>>();
+  final routineList = ProgressSection<List<Map<String, dynamic>>>();
+  final inbox = ProgressSection<List<Map<String, dynamic>>>();
+  Map<String, dynamic> get data => overview.value ?? const {};
+  Iterable<Map<String, dynamic>> get pauses =>
+      (data['pauses'] as List? ?? []).whereType<Map<String, dynamic>>();
+  bool get planningPaused {
+    final today = data['today'] as String?;
+    if (today == null) return false;
+    return pauses.any((pause) {
+      final start = pause['start'] as String?;
+      final end = pause['end'] as String?;
+      final resumedOn = pause['resumedOn'] as String?;
+      return start != null &&
+          start.compareTo(today) <= 0 &&
+          (end == null || end.compareTo(today) >= 0) &&
+          (resumedOn == null || resumedOn.compareTo(today) > 0);
+    });
+  }
+
+  List<Map<String, dynamic>> get quests => routineList.value ?? const [];
+  List<Map<String, dynamic>> get messages => inbox.value ?? const [];
+  bool get loading => overview.loading || routineList.loading;
+  List<Map<String, dynamic>> get suggestions {
+    final saved = (data['suggestions'] as List? ?? [])
+        .whereType<Map<String, dynamic>>();
+    return [
+      ..._recentSuggestions,
+      ...saved.where(
+        (item) =>
+            !_recentSuggestions.any((recent) => recent['id'] == item['id']),
+      ),
+    ];
+  }
+
+  final _recentSuggestions = <Map<String, dynamic>>[];
   bool suggesting = false;
-  bool changingPlan = false;
+  Object? _planChange;
+  bool get changingPlan => _planChange != null;
   bool _disposed = false;
-  String? error;
+  int _generation = 0;
+  String? suggestionError;
+  String? planningError;
+  String? inboxActionError;
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> load() async {
-    if (loading) return;
-    loading = true;
-    error = null;
-    _notify();
-    try {
-      final results = await Future.wait([
-        repository.overview(),
-        repository.quests(),
-        repository.messages(),
-      ]);
-      data = results[0] as Map<String, dynamic>;
-      quests = results[1] as List<Map<String, dynamic>>;
-      messages = results[2] as List<Map<String, dynamic>>;
-    } catch (e) {
-      error = '$e';
-    } finally {
-      loading = false;
-      _notify();
+  void invalidate() {
+    _generation++;
+    suggesting = false;
+    for (final section in [overview, routineList, inbox]) {
+      section.loading = false;
+      section.pending = null;
     }
+  }
+
+  void reset() {
+    invalidate();
+    _planChange = null;
+    for (final section in [overview, routineList, inbox]) {
+      section.value = null;
+      section.problem = null;
+    }
+    _recentSuggestions.clear();
+    suggestionError = planningError = inboxActionError = null;
+    _notify();
+  }
+
+  Future<void> _load<T>(
+    ProgressSection<T> section,
+    Future<T> Function() fetch,
+  ) {
+    if (_disposed) return Future.value();
+    if (section.loading) return section.pending ?? Future.value();
+    final generation = _generation;
+    section.loading = true;
+    section.problem = null;
+    _notify();
+    return section.pending = (() async {
+      try {
+        final value = await fetch();
+        if (!_disposed && generation == _generation) section.value = value;
+      } catch (failure) {
+        if (!_disposed && generation == _generation) {
+          section.problem = '$failure';
+        }
+      } finally {
+        if (!_disposed && generation == _generation) {
+          section.loading = false;
+          section.pending = null;
+          _notify();
+        }
+      }
+    })();
+  }
+
+  Future<void> loadSummary() async {
+    await Future.wait([loadOverview(), loadQuests()]);
+  }
+
+  Future<void> loadOverview() => _load(overview, repository.overview);
+  Future<void> loadQuests() => _load(routineList, repository.quests);
+  Future<void> loadMessages() {
+    inboxActionError = null;
+    return _load(inbox, repository.messages);
   }
 
   Future<Map<String, dynamic>?> recommend({
@@ -44,26 +127,24 @@ class ProgressionProvider extends ChangeNotifier {
     String? exercise,
   }) async {
     if (suggesting) return null;
+    final generation = _generation;
     suggesting = true;
-    error = null;
+    suggestionError = null;
     _notify();
     try {
-      final result = await repository.recommend(
+      final item = await repository.recommend(
         questId: questId,
         exercise: exercise,
       );
-      data['suggestions'] = [
-        result,
-        ...(data['suggestions'] as List? ?? []).where(
-          (s) => s['id'] != result['id'],
-        ),
-      ];
-      return result;
-    } catch (e) {
-      error = '$e';
+      if (_disposed || generation != _generation) return null;
+      _recentSuggestions.removeWhere((saved) => saved['id'] == item['id']);
+      _recentSuggestions.insert(0, item);
+      return item;
+    } catch (failure) {
+      if (generation == _generation) suggestionError = '$failure';
       return null;
     } finally {
-      suggesting = false;
+      if (generation == _generation) suggesting = false;
       _notify();
     }
   }
@@ -71,35 +152,49 @@ class ProgressionProvider extends ChangeNotifier {
   Future<bool> changePlan({
     bool resume = false,
     String? end,
-    String reason = 'PERSONAL',
+    String? reason,
+    Future<void> Function()? refresh,
   }) async {
-    if (changingPlan) return false;
-    changingPlan = true;
-    error = null;
+    if (_disposed || changingPlan) return false;
+    final operation = Object();
+    _planChange = operation;
+    bool isCurrent() => !_disposed && identical(_planChange, operation);
+    planningError = null;
     _notify();
     try {
       if (resume) {
         await repository.resume();
       } else {
-        await repository.pause(end, reason);
+        await repository.pause(end, reason ?? 'PERSONAL');
       }
-      await load();
-      return true;
-    } catch (e) {
-      error = '$e';
+      if (!isCurrent()) return false;
+      await (refresh ?? loadSummary)();
+      return isCurrent();
+    } catch (failure) {
+      if (isCurrent()) planningError = '$failure';
       return false;
     } finally {
-      changingPlan = false;
-      _notify();
+      if (isCurrent()) {
+        _planChange = null;
+        _notify();
+      }
     }
   }
 
   Future<void> read(Map<String, dynamic> message) async {
+    final generation = _generation;
+    inboxActionError = null;
     try {
       await repository.read(message['id'] as String);
-      message['read'] = true;
-    } catch (e) {
-      error = '$e';
+      if (_disposed || generation != _generation) return;
+      inbox.value = messages
+          .map(
+            (item) =>
+                item['id'] == message['id'] ? {...item, 'read': true} : item,
+          )
+          .toList();
+    } catch (failure) {
+      if (generation == _generation) inboxActionError = '$failure';
     }
     _notify();
   }

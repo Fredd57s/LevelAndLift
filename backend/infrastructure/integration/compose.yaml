@@ -1,0 +1,25 @@
+services:
+  postgres-test:
+    image: postgres:15-alpine
+    networks: [internal]
+    environment:
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Genera el entorno local de integración}
+    volumes:
+      - integration-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  training-service:
+    environment:
+      TRAINING_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:?Configura el secreto interno local}
+  progress-service:
+    environment:
+      # Aún no se confirma el cierre definitivo de días históricos en #3.
+      PROGRESS_DAILY_ENABLED: "false"
+  ai-service:
+    environment:
+      AI_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:?Configura el secreto interno local}
+volumes:
+  integration-db: {}

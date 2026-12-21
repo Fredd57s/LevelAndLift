@@ -1,0 +1,141 @@
+param(
+    [string]$MavenCommand,
+    [string]$PythonCommand = 'python',
+    [string]$PipCaFile,
+    [switch]$SkipImage,
+    [string]$RabbitImage = 'rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5'
+)
+$ErrorActionPreference='Stop'
+$serviceRoot=Split-Path -Parent $PSScriptRoot
+$repoRoot=(Resolve-Path (Join-Path $serviceRoot '../../..')).Path
+if (-not $MavenCommand) { $MavenCommand=Join-Path $repoRoot 'backend/mvnw.cmd' }
+$nonce=[guid]::NewGuid().ToString('N').Substring(0,12)
+$network="level-progress15-net-$nonce"
+$pg="level-progress15-pg-$nonce"
+$rabbit="level-progress15-rabbit-$nonce"
+$appContainer="level-progress15-app-$nonce"
+$image="level-progress15-test:$nonce"
+$password=[guid]::NewGuid().ToString('N')
+$secret=[guid]::NewGuid().ToString('N')
+$containers=@()
+$networkCreated=$false
+$oldEnvironment=@{}
+function Assert-Exit([string]$step) { if ($LASTEXITCODE -ne 0) { throw "$step failed with exit code $LASTEXITCODE" } }
+function Set-TestEnvironment([string]$key,[string]$value) {
+    if (-not $oldEnvironment.ContainsKey($key)) { $oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process') }
+    [Environment]::SetEnvironmentVariable($key,$value,'Process')
+}
+function Free-Port {
+    $listener=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,0)
+    $listener.Start()
+    try { return $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+}
+function Wait-Container([string]$name,[string[]]$probe) {
+    $deadline=[DateTime]::UtcNow.AddSeconds(180)
+    do { & docker exec $name @probe *> $null; if ($LASTEXITCODE -eq 0) { return }; Start-Sleep -Seconds 1 } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Test container $name not ready"
+}
+function Wait-Http([string]$url) {
+    $deadline=[DateTime]::UtcNow.AddSeconds(120)
+    do { try { if ((Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 3).StatusCode -eq 200) { return } } catch {}; Start-Sleep -Seconds 1 } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'Progress image not ready'
+}
+Push-Location $serviceRoot
+try {
+    & docker info --format '{{.ServerVersion}}'; Assert-Exit 'Docker'
+    & $PythonCommand -m venv target/verify-venv; Assert-Exit 'Python venv'
+    $python=Join-Path $serviceRoot 'target/verify-venv/Scripts/python.exe'
+    & $python -m pip install --disable-pip-version-check -r requirements.txt; Assert-Exit 'Python dependencies'
+    & $python -m compileall -q progress tests; Assert-Exit 'Python syntax'
+    & $python -m unittest discover -s tests -p 'test_*.py' -v; Assert-Exit 'Unit tests'
+    & docker network create --label "level.progress15-test=$nonce" $network | Out-Null; Assert-Exit 'Test network'; $networkCreated=$true
+    $pgPort=Free-Port
+    $containers+=$pg
+    & docker run -d --name $pg --label "level.progress15-test=$nonce" --network $network -p "127.0.0.1:${pgPort}:5432" -e POSTGRES_DB=progress15_test -e POSTGRES_USER=progress15 -e "POSTGRES_PASSWORD=$password" postgres:16 | Out-Null; Assert-Exit 'Test PostgreSQL'
+    $rabbitPort=Free-Port
+    $containers+=$rabbit
+    & docker run -d --name $rabbit --label "level.progress15-test=$nonce" --network $network -p "127.0.0.1:${rabbitPort}:5672" -e RABBITMQ_DEFAULT_USER=progress15 -e "RABBITMQ_DEFAULT_PASS=$password" -e RABBITMQ_DEFAULT_VHOST=levelandlift $RabbitImage | Out-Null; Assert-Exit 'Test RabbitMQ'
+    Wait-Container $pg @('pg_isready','-h','127.0.0.1','-U','progress15','-d','progress15_test')
+    Wait-Container $rabbit @('rabbitmq-diagnostics','-q','check_port_listener','5672')
+    foreach ($db in @('auth15_test','game15_test')) {
+        & docker exec $pg psql -v ON_ERROR_STOP=1 -U progress15 -d progress15_test -c "CREATE DATABASE $db;" | Out-Null; Assert-Exit 'Separate test database'
+    }
+    $dbUrl="postgresql://progress15:${password}@127.0.0.1:${pgPort}/progress15_test?connect_timeout=2"
+    Set-TestEnvironment PROGRESS_TEST_DB_URL $dbUrl
+    Set-TestEnvironment PROGRESS_DATABASE_URL $dbUrl
+    Set-TestEnvironment PROGRESS_TEST_AUTH_DB_URL "postgresql://progress15:${password}@127.0.0.1:${pgPort}/auth15_test?connect_timeout=2"
+    Set-TestEnvironment PROGRESS_TEST_GAME_DB_URL "postgresql://progress15:${password}@127.0.0.1:${pgPort}/game15_test?connect_timeout=2"
+    Set-TestEnvironment PROGRESS_TEST_PASSWORD $password
+    Set-TestEnvironment PROGRESS_TEST_TOKEN $secret
+    Set-TestEnvironment PROGRESS_INTERNAL_TOKEN $secret
+    Set-TestEnvironment PROGRESS_TEST_PG_CONTAINER $pg
+    Set-TestEnvironment PROGRESS_TEST_RABBIT_CONTAINER $rabbit
+    Set-TestEnvironment PROGRESS_TEST_RABBIT_PORT ([string]$rabbitPort)
+    Set-TestEnvironment RABBITMQ_HOST '127.0.0.1'
+    Set-TestEnvironment RABBITMQ_PORT ([string]$rabbitPort)
+    Set-TestEnvironment RABBITMQ_USER 'progress15'
+    Set-TestEnvironment RABBITMQ_PASSWORD $password
+    Set-TestEnvironment RABBITMQ_VHOST 'levelandlift'
+    Set-TestEnvironment RABBITMQ_EXCHANGE 'levelandlift.events'
+    Set-TestEnvironment PROGRESS_MESSAGING_ENABLED 'true'
+    Set-TestEnvironment PROGRESS_DAILY_ENABLED 'false'
+    Set-TestEnvironment PROGRESS_RUN_MIGRATIONS 'false'
+    Set-TestEnvironment PROGRESS_MIGRATION_DATABASE_URL $dbUrl
+    $java=if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin/java.exe' } else { (Get-Command java).Source }
+    $javac=Join-Path (Split-Path -Parent $java) 'javac.exe'
+    Set-TestEnvironment PROGRESS_TEST_JAVA $java
+    foreach ($module in @('services/auth-service','services/gamification-service','api-gateway')) {
+        & $MavenCommand -f (Join-Path $repoRoot "backend/$module/pom.xml") -B -ntp package; Assert-Exit "Build/tests $module"
+    }
+    Set-TestEnvironment PROGRESS_TEST_AUTH_JAR (Join-Path $repoRoot 'backend/services/auth-service/target/auth-service.jar')
+    Set-TestEnvironment PROGRESS_TEST_GAME_JAR (Join-Path $repoRoot 'backend/services/gamification-service/target/gamification-service.jar')
+    Set-TestEnvironment PROGRESS_TEST_GATEWAY_JAR (Join-Path $repoRoot 'backend/api-gateway/target/api-gateway.jar')
+    $referenceDir=Join-Path $serviceRoot 'target/reference'
+    New-Item -ItemType Directory -Force $referenceDir | Out-Null
+    $domain=Join-Path $repoRoot 'backend/src/main/java/com/level_and_lift/project/core'
+    $sources=@('progression/ComplianceStreak.java','progression/WeeklyStagnation.java','progression/StagnationDetector.java','routine_planner/RoutineQuest.java','routine_planner/Exercise.java','routine_planner/RoutineStatus.java') | ForEach-Object { Join-Path $domain $_ }
+    & $javac -encoding UTF-8 -d $referenceDir @sources (Join-Path $serviceRoot 'tests/LegacyProgressReference.java'); Assert-Exit 'Compile actual legacy rules'
+    $referenceFile=Join-Path $serviceRoot 'target/reference-results.json'
+    & $java -cp $referenceDir LegacyProgressReference | Set-Content -Encoding utf8NoBOM $referenceFile; Assert-Exit 'Execute actual legacy rules'
+    Set-TestEnvironment PROGRESS_TEST_REFERENCE_RESULTS $referenceFile
+    & $python -m unittest tests.integration_service -v; Assert-Exit 'Real integration tests'
+    & docker compose --project-directory $repoRoot --env-file (Join-Path $repoRoot '.env.example') --profile progress --profile auth --profile gamification config --quiet; Assert-Exit 'Compose contract'
+    & $python -m progress migrate; Assert-Exit 'One-shot migration CLI'
+    if (-not $SkipImage) {
+        $buildTrustArgs = @()
+        if ($PipCaFile) {
+            $publicCaPath = (Resolve-Path -LiteralPath $PipCaFile).Path
+            $buildTrustArgs = @('--secret', "id=pip_ca,src=$publicCaPath")
+        }
+        & docker build @buildTrustArgs --label "level.progress15-test=$nonce" -t $image $serviceRoot; Assert-Exit 'Progress Dockerfile'
+        "CREATE ROLE progress15_runtime LOGIN PASSWORD '$password'; GRANT CONNECT ON DATABASE progress15_test TO progress15_runtime; GRANT USAGE ON SCHEMA public TO progress15_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO progress15_runtime;" | & docker exec -i $pg psql -v ON_ERROR_STOP=1 -U progress15 -d progress15_test | Out-Null; Assert-Exit 'Restricted runtime role'
+        $containers+=$appContainer
+        & docker run -d --name $appContainer --label "level.progress15-test=$nonce" --network $network -p '127.0.0.1::8084' -e "PROGRESS_DATABASE_URL=postgresql://progress15_runtime:${password}@${pg}:5432/progress15_test" -e PROGRESS_RUN_MIGRATIONS=false -e "PROGRESS_INTERNAL_TOKEN=$secret" -e "RABBITMQ_HOST=$rabbit" -e RABBITMQ_USER=progress15 -e "RABBITMQ_PASSWORD=$password" -e RABBITMQ_VHOST=levelandlift -e PROGRESS_DAILY_ENABLED=false $image | Out-Null; Assert-Exit 'Progress container'
+        $appPort=((& docker port $appContainer 8084/tcp | Select-Object -First 1) -split ':')[-1]; Assert-Exit 'Progress port'
+        Wait-Http "http://127.0.0.1:$appPort/health"
+        $probeUser=[guid]::NewGuid().ToString()
+        $projection=Invoke-RestMethod -Uri "http://127.0.0.1:$appPort/internal/progress/compliance/$probeUser" -Headers @{ 'X-Service-Token'=$secret } -TimeoutSec 10
+        if ($projection.userId -ne $probeUser -or $projection.revision -ne 1) { throw 'Restricted role could not initialize/persist a projection' }
+        $runtimeUser=& docker exec $appContainer id -u; Assert-Exit 'Container user'
+        if ($runtimeUser.Trim() -ne '10001') { throw 'Container must run without root' }
+        Write-Host 'PASS: image runs with a DML-only database role and Linux UID 10001.'
+    }
+    Write-Host 'PASS: #15 verified with disposable PostgreSQL/RabbitMQ, real T13/T14/Gateway and actual Java reference rules.'
+} catch {
+    $logs=Join-Path $serviceRoot 'target/integration-containers'
+    New-Item -ItemType Directory -Force $logs | Out-Null
+    foreach ($name in $containers) { & docker logs --tail 120 $name *> (Join-Path $logs "$name.log") }
+    throw
+} finally {
+    foreach ($name in $containers) {
+        $owner=& docker inspect --format '{{index .Config.Labels "level.progress15-test"}}' $name 2>$null
+        if ($LASTEXITCODE -eq 0 -and $owner -eq $nonce) { & docker rm -f -v $name *> $null }
+    }
+    if ($networkCreated) { & docker network rm $network *> $null }
+    if (-not $SkipImage) {
+        $owner=& docker image inspect --format '{{index .Config.Labels "level.progress15-test"}}' $image 2>$null
+        if ($LASTEXITCODE -eq 0 -and $owner -eq $nonce) { & docker image rm $image *> $null }
+    }
+    foreach ($key in $oldEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key,$oldEnvironment[$key],'Process') }
+    Pop-Location
+}

@@ -112,13 +112,20 @@ class GatewayTest {
     void routesAllPublicContracts() throws Exception {
         for (String route : List.of(
                 "auth POST /api/auth/login", "auth POST /api/auth/register", "auth POST /api/auth/logout",
-                "training GET /api/quests", "training POST /api/quests", "training POST /api/quests/complete",
+                "training GET /api/athlete/profile", "training PUT /api/athlete/profile", "training GET /api/exercises?q=biceps&type=STRENGTH", "training GET /api/quests", "training POST /api/quests", "training POST /api/quests/complete",
                 "training PUT /api/quests/q/exercises/e", "training POST /api/planning/schedule",
                 "training PUT /api/planning/session", "training POST /api/planning/copy-week",
                 "training POST /api/planning/pause", "training POST /api/planning/resume",
+                "training GET /api/routine-templates", "training POST /api/routine-templates",
+                "training GET /api/routine-templates/t", "training PUT /api/routine-templates/t",
+                "training POST /api/routine-templates/t/schedule",
+                "gamification GET /api/player/achievements?userId=other", "gamification GET /api/player/rewards",
                 "gamification GET /api/player/stats?userId=other", "gamification POST /api/player/recover",
+                "progress GET /api/progression/analytics?start=2026-01-01&end=2026-01-31",
                 "progress GET /api/progression", "ai POST /api/progression/recommendation",
-                "ai POST /api/ai/chat", "notification GET /api/notifications", "notification PUT /api/notifications/n/read")) {
+                "ai POST /api/ai/chat", "ai POST /api/ai/routine-draft",
+                "notification GET /api/notifications", "notification GET /api/notifications/unread-count", "notification GET /api/notifications/preferences",
+                "notification PUT /api/notifications/preferences", "notification PUT /api/notifications/n/read")) {
             var parts = route.split(" ");
             boolean anonymous = route.endsWith("/login") || route.endsWith("/register");
             var result = call(base, parts[1], parts[2], anonymous ? null : "valid");
@@ -132,6 +139,7 @@ class GatewayTest {
         int before = forwarded.get();
         assertEquals(401, call(base, "POST", "/api/auth/logout", null).statusCode());
         assertEquals(401, call(base, "GET", "/api/quests", "revoked").statusCode());
+        assertEquals(401, call(base, "GET", "/api/exercises", null).statusCode());
         assertEquals(503, call(base, "GET", "/api/quests", "invalid").statusCode());
         assertEquals(503, call(base, "GET", "/api/quests", "down").statusCode());
         var slow = call(base, "GET", "/api/quests", "slow");
@@ -144,7 +152,21 @@ class GatewayTest {
     void limitsExposedEndpoints() throws Exception {
         assertEquals(200, call(base, "GET", "/health", null).statusCode());
         assertEquals(404, call(base, "GET", "/internal/auth/validate", "valid").statusCode());
+        assertEquals(404, call(base, "GET", "/internal/ai/suggestions", "valid").statusCode());
         assertEquals(404, call(base, "GET", "/api/auth/login", null).statusCode());
         assertEquals(404, call(base, "POST", "/api/quests/unknown", "valid").statusCode());
+    }
+
+    @Test
+    void routesConversationHistoryOnlyInServicesMode() throws Exception {
+        String conversations = "/api/ai/conversations";
+        assertEquals(401, call(base, "GET", conversations, null).statusCode());
+        assertEquals(404, call(url(legacy), "GET", conversations, "valid").statusCode());
+        assertTrue(call(base, "GET", conversations + "?limit=5", "valid").body()
+            .startsWith("ai GET /api/ai/conversations?limit=5 Bearer valid"));
+        assertTrue(call(base, "GET", conversations + "/demo", "valid").body()
+            .startsWith("ai GET /api/ai/conversations/demo Bearer valid"));
+        assertTrue(call(base, "DELETE", conversations + "/demo", "valid").body()
+            .startsWith("ai DELETE /api/ai/conversations/demo Bearer valid"));
     }
 }

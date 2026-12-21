@@ -1,0 +1,64 @@
+{
+  "vectors": [
+    {
+      "name": "v1",
+      "valid": true,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":1,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "mathematical integer version",
+      "valid": true,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":1.0,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "unsupported version",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":2,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "boolean version",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":true,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "text version",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":\"1\",\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "unknown producer",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":1,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"other\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "non UUID",
+      "valid": false,
+      "body": "{\"eventId\":\"bad\",\"eventType\":\"training.completed\",\"version\":1,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "no timezone",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":1,\"occurredAt\":\"2027-01-04T20:30:00\",\"source\":\"training-service\",\"data\":{\"userId\":\"550e8400-e29b-41d4-a716-446655440000\",\"questId\":\"41afce64-b321-42bf-9100-292dc58653ab\",\"revision\":2,\"scheduledDate\":\"2027-01-04\",\"completedAt\":\"2027-01-04T20:30:00Z\",\"baseXp\":1000,\"completionRate\":1.0,\"title\":\"safe\",\"exercises\":[{\"name\":\"Sentadilla\",\"sets\":3,\"reps\":10,\"weightKg\":20}]}}"
+    },
+    {
+      "name": "array data",
+      "valid": false,
+      "body": "{\"eventId\":\"a5ec3e26-10ab-40cd-a304-197632661742\",\"eventType\":\"training.completed\",\"version\":1,\"occurredAt\":\"2027-01-04T20:30:00Z\",\"source\":\"training-service\",\"data\":[]}"
+    },
+    {
+      "name": "malformed JSON",
+      "valid": false,
+      "body": "{"
+    },
+    {
+      "name": "invalid UTF8 in a title",
+      "valid": false,
+      "hex": "7b226576656e744964223a2261356563336532362d313061622d343063642d613330342d313937363332363631373432222c226576656e7454797065223a22747261696e696e672e636f6d706c65746564222c2276657273696f6e223a312c226f636375727265644174223a22323032372d30312d30345432303a33303a30305a222c22736f75726365223a22747261696e696e672d73657276696365222c2264617461223a7b22757365724964223a2235353065383430302d653239622d343164342d613731362d343436363535343430303030222c2271756573744964223a2234316166636536342d623332312d343262662d393130302d323932646335383635336162222c227265766973696f6e223a322c227363686564756c656444617465223a22323032372d30312d3034222c22636f6d706c657465644174223a22323032372d30312d30345432303a33303a30305a222c22626173655870223a313030302c22636f6d706c6574696f6e52617465223a312e302c227469746c65223a22ff222c22657865726369736573223a5b7b226e616d65223a2253656e746164696c6c61222c2273657473223a332c2272657073223a31302c227765696768744b67223a32307d5d7d7d"
+    },
+    {
+      "name": "over one MiB",
+      "valid": false,
+      "oversized": true
+    }
+  ]
+}

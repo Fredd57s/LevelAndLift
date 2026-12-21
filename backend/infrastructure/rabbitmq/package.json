@@ -1,0 +1,16 @@
+{
+  "name": "level-event-operations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node events.mjs copies check"
+  },
+  "dependencies": {
+    "amqplib": "2.4.4"
+  }
+}

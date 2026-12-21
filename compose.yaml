@@ -1,0 +1,195 @@
+name: levelandlift
+
+x-broker: &broker
+  RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+  RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+  RABBITMQ_USER: ${RABBITMQ_USER:?Completa .env}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Completa .env}
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-levelandlift}
+  RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-levelandlift.events}
+  APP_TIME_ZONE: ${APP_TIME_ZONE:-America/Guayaquil}
+
+x-service: &service
+  networks: [internal, outbound]
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    event-topology:
+      condition: service_completed_successfully
+
+x-http: &http
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 30s
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
+    hostname: rabbitmq
+    networks: [internal]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Completa .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Completa .env}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-levelandlift}
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_listener 5672"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
+
+  event-topology:
+    profiles: [events, auth, training, gamification, progress, ai, notification, services]
+    build: ./backend/infrastructure/rabbitmq
+    networks: [internal]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *broker
+    volumes:
+      - event-replay-audit:/app/target
+
+  api-gateway:
+    build:
+      context: ./backend/api-gateway
+      args:
+        ARTIFACT_SOURCE: ${ARTIFACT_SOURCE:-build}
+    networks: [outbound]
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    environment:
+      GATEWAY_PORT: "8080"
+      ROUTING_MODE: ${ROUTING_MODE:-legacy}
+      LEGACY_URL: ${LEGACY_URL:-http://host.docker.internal:8090}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      GAMIFICATION_URL: ${GAMIFICATION_URL:-http://gamification-service:8083}
+      PROGRESS_URL: ${PROGRESS_URL:-http://progress-service:8084}
+      AI_URL: ${AI_URL:-http://ai-service:8085}
+      NOTIFICATION_URL: ${NOTIFICATION_URL:-http://notification-service:8086}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+
+  auth-service:
+    <<: *service
+    profiles: [auth, services]
+    build:
+      context: ./backend/services/auth-service
+      args:
+        ARTIFACT_SOURCE: ${AUTH_ARTIFACT_SOURCE:-build}
+    environment:
+      <<: *broker
+      AUTH_DB_URL: ${AUTH_DB_URL:-}
+      AUTH_DB_USER: ${AUTH_DB_USER:-}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-}
+      AUTH_RUN_MIGRATIONS: "false"
+    healthcheck:
+      <<: *http
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
+
+  training-service:
+    <<: *service
+    profiles: [training, services]
+    build:
+      context: ./backend
+      dockerfile: services/training-service/Dockerfile
+      args:
+        ARTIFACT_SOURCE: ${TRAINING_ARTIFACT_SOURCE:-build}
+    environment:
+      <<: *broker
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      GAMIFICATION_URL: ${GAMIFICATION_URL:-http://gamification-service:8083}
+      TRAINING_DB_URL: ${TRAINING_DB_URL:-}
+      TRAINING_DB_USER: ${TRAINING_DB_USER:-}
+      TRAINING_DB_PASSWORD: ${TRAINING_DB_PASSWORD:-}
+      TRAINING_PROFILE_RUN_MIGRATIONS: "false"
+      TRAINING_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      TRAINING_OUTBOX_ENABLED: ${TRAINING_OUTBOX_ENABLED:-true}
+      TRAINING_PROFILE_CONTEXT_TOKEN: ${TRAINING_PROFILE_CONTEXT_TOKEN:-}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
+
+  gamification-service:
+    <<: *service
+    profiles: [gamification, services]
+    build:
+      context: ./backend/services/gamification-service
+      args:
+        ARTIFACT_SOURCE: ${GAMIFICATION_ARTIFACT_SOURCE:-build}
+    environment:
+      <<: *broker
+      GAMIFICATION_DB_URL: ${GAMIFICATION_DB_URL:-}
+      GAMIFICATION_DB_USER: ${GAMIFICATION_DB_USER:-}
+      GAMIFICATION_DB_PASSWORD: ${GAMIFICATION_DB_PASSWORD:-}
+      GAMIFICATION_RUN_MIGRATIONS: "false"
+      GAMIFICATION_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      PROGRESS_URL: ${PROGRESS_URL:-http://progress-service:8084}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/health"]
+
+  progress-service:
+    <<: *service
+    profiles: [progress, services]
+    build: ./backend/services/progress-service
+    environment:
+      <<: *broker
+      PROGRESS_DATABASE_URL: ${PROGRESS_DATABASE_URL:-}
+      PROGRESS_RUN_MIGRATIONS: "false"
+      PROGRESS_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      AI_URL: ${AI_URL:-http://ai-service:8085}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8084/health',timeout=3)"]
+
+  ai-service:
+    <<: *service
+    profiles: [ai, services]
+    build: ./backend/services/ai-service
+    environment:
+      <<: *broker
+      AI_DATABASE_URL: ${AI_DATABASE_URL:-}
+      TRAINING_PROFILE_CONTEXT_TOKEN: ${TRAINING_PROFILE_CONTEXT_TOKEN:-}
+      AI_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      PROGRESS_URL: ${PROGRESS_URL:-http://progress-service:8084}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8085/health"]
+
+  notification-service:
+    <<: *service
+    profiles: [notification, services]
+    build: ./backend/services/notification-service
+    environment:
+      <<: *broker
+      NOTIFICATION_DATABASE_URL: ${NOTIFICATION_DATABASE_URL:-}
+      AUTH_URL: ${AUTH_URL:-http://auth-service:8081}
+      TRAINING_URL: ${TRAINING_URL:-http://training-service:8082}
+      NOTIFICATION_INTERNAL_TOKEN: ${GAMIFICATION_INTERNAL_TOKEN:-}
+    healthcheck:
+      <<: *http
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+
+networks:
+  internal:
+    internal: true
+  outbound: {}
+
+volumes:
+  broker-data: {}
+  event-replay-audit: {}

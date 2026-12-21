@@ -11,6 +11,14 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/auth/register | auth-service | username, password | 201 sesión |
 | POST /api/auth/login | auth-service | username, password | 200 sesión |
 | POST /api/auth/logout | auth-service | Bearer | 204 |
+| GET /api/athlete/profile | training-service | Dueño desde Bearer | 200 perfil y versión |
+| PUT /api/athlete/profile | training-service | Campos opcionales, sharedFields y version | 200 perfil; 409 versión obsoleta |
+| GET /api/exercises | training-service | q, muscleGroup, equipment, type, publicOnly opcionales | 200 catálogo visible |
+| GET /api/routine-templates | training-service | Sin cuerpo | 200 plantillas del atleta |
+| POST /api/routine-templates | training-service | title y exercises, o sourceQuestId con title opcional | 201 plantilla |
+| GET /api/routine-templates/{id} | training-service | Sin cuerpo | 200 plantilla |
+| PUT /api/routine-templates/{id} | training-service | title, exercises, version | 200 plantilla revisada |
+| POST /api/routine-templates/{id}/schedule | training-service | requestKey, version, fechas o recurrencia | 200 sesiones |
 | GET /api/quests | training-service | Sin cuerpo | 200 lista de sesiones |
 | POST /api/quests | training-service | title, exercises, scheduledDate | 201 sesión |
 | PUT /api/quests/{questId}/exercises/{exerciseId} | training-service | sets, reps, weightKg | 204 |
@@ -21,14 +29,50 @@ Usar JSON UTF-8, claves camelCase, fechas locales `YYYY-MM-DD` en `America/Guaya
 | POST /api/planning/pause | training-service | end, reason | 200 pausa |
 | POST /api/planning/resume | training-service | Sin cuerpo | 200 objeto con message |
 | GET /api/player/stats | gamification-service | Aceptar userId legado, resolver por sesión | 200 jugador |
+| GET /api/player/achievements | gamification-service | Dueño desde Bearer | 200 catálogo, fechas y estadísticas de logros |
+| GET /api/player/rewards | gamification-service | Dueño desde Bearer; sin cuerpo | 200 objeto con pendingCount; Cache-Control: no-store |
 | POST /api/player/recover | gamification-service | Sin cuerpo | 200 jugador |
 | GET /api/progression | progress-service | Sin cuerpo | 200 resumen |
+| GET /api/progression/analytics | progress-service | start, end, groupBy, ejercicio opcional y paginación | 200 métricas, gráfico, historial y comparación por dueño |
 | POST /api/progression/recommendation | ai-service | questId y exercise opcionales | 200 sugerencia |
-| POST /api/ai/chat | ai-service | messages | 200 objeto con answer |
+| POST /api/ai/chat | ai-service | messages, conversationId opcional | 200 answer y conversationId |
+| GET /api/ai/conversations | ai-service | limit y offset opcionales | 200 lista del atleta |
+| GET /api/ai/conversations/{id} | ai-service | Sin cuerpo | 200 conversación con mensajes |
+| DELETE /api/ai/conversations/{id} | ai-service | Sin cuerpo | 204 conversación borrada |
+| POST /api/ai/routine-draft | ai-service | goal, weekdays y equipment opcionales | 200 borrador |
 | GET /api/notifications | notification-service | Sin cuerpo | 200 lista de avisos |
 | PUT /api/notifications/{id}/read | notification-service | Sin cuerpo | 204 |
+| GET /api/notifications/unread-count | notification-service | Sin cuerpo | 200 objeto con unreadCount |
+| GET /api/notifications/preferences | notification-service | Sin cuerpo | 200 preferencias |
+| PUT /api/notifications/preferences | notification-service | Preferencias completas | 200 preferencias |
 
-Las respuestas 204 llevan cuerpo vacío. Confirmar las rutas nuevas de catálogo, perfil, plantillas y borradores con su consumidor en el PR de cada funcionalidad.
+Las respuestas 204 llevan cuerpo vacío.
+
+## Catálogo de ejercicios
+
+`GET /api/exercises?q=biceps&muscleGroup=ARMS&equipment=DUMBBELLS&type=STRENGTH` busca por nombre sin distinguir mayúsculas ni tildes y combina los filtros presentes. Devuelve hasta 50 entradas con `id`, `name`, `muscleGroup`, `equipment`, `type` y `custom`. Incluye el catálogo común y los ejercicios personalizados del atleta autenticado.
+
+`publicOnly=true` limita la respuesta al catálogo común. IA usa esa opción para preparar borradores.
+
+En el cuerpo de planificación, un ejercicio del catálogo se envía como `{"catalogId":"d3439c8f-6f4b-4640-8b1d-240779690011","sets":3,"reps":10,"weightKg":8}`. El servicio valida que la entrada sea visible y copia su nombre en la sesión. Si llega un nombre y se omite `catalogId`, el servicio registra o reutiliza ese ejercicio personalizado dentro de la misma transacción. Sus filtros inicialmente tienen el valor `UNSPECIFIED`.
+
+Cada ejercicio de una misión conserva `id` para registrar la ejecución y expone `catalogId` para identificar el mismo movimiento en distintas sesiones. Los históricos mantienen sus datos y pueden tener `catalogId: null`. El campo también viaja cuando existe en `training.completed` y la lectura interna de proyección.
+
+## Plantillas de rutinas
+
+Una plantilla contiene `id`, `title`, `exercises` y `version`. Guarda solo los objetivos y las referencias de catálogo, con el mismo formato de objetivos que el planificador. Al crear desde `sourceQuestId`, Entrenamientos copia los objetivos de la misión del atleta. Las plantillas y las misiones ajenas devuelven 404.
+
+Para programar, enviar `{"requestKey":"plantilla-enero-1","version":1,"dates":["2027-01-04","2027-01-06"]}` a `/api/routine-templates/{id}/schedule`. También admite los campos de recurrencia del planificador. Cada sesión recibe sus propios ejercicios y registros de ejecución. Una edición de la plantilla incrementa su versión y las sesiones ya creadas conservan sus objetivos.
+
+La edición y una nueva programación con una versión obsoleta devuelven 409. Repetir una programación exitosa con la misma clave, plantilla, versión y fechas devuelve las mismas sesiones, incluso si la plantilla se editó después. Cambiar la carga útil con la misma clave devuelve 409.
+
+## Borrador de rutina con IA
+
+`POST /api/ai/routine-draft` acepta un objeto como `{"goal":"STRENGTH","weekdays":[1,3],"equipment":["DUMBBELLS"]}`. Los campos omitidos usan las preferencias autorizadas del perfil deportivo. Sin esas preferencias se propone actividad general con peso corporal los lunes, miércoles y viernes. Los días son ISO y las preferencias explícitas solo se aplican a esa solicitud.
+
+Devuelve `title`, `weekdays` y hasta seis `exercises`, cada uno con `catalogId`, `name`, `sets`, `reps` y `weightKg`. IA valida el JSON de Ollama, verifica que la selección pertenezca al catálogo común y deja el peso en cero para la revisión. Un borrador inválido devuelve 502, Ollama indisponible devuelve 503 y el modelo ocupado devuelve 429.
+
+Flutter carga la propuesta en el mismo formulario de planificación. El atleta puede ajustar ejercicios, objetivos y fechas. Al pulsar **Confirmar y programar**, Flutter envía los datos revisados a `POST /api/planning/schedule` con su clave de reintento. La generación no persiste el borrador ni crea sesiones.
 
 ## Planificación y ejecución
 
@@ -67,7 +111,9 @@ Ejemplo de sesión devuelta en el listado. Los campos de calendario y finalizaci
 }
 ```
 
-Estados válidos: PENDING, IN_PROGRESS, PARTIAL, FAILED, COMPLETED, PAUSED y CANCELLED. El PUT sustituye los valores realizados, por ejemplo `{"sets":3,"reps":10,"weightKg":20}`. Cerrar exige al menos 80 % de ejercicios cumplidos. La versión base cuenta series. #3 y #9 deben acordar el cambio a series y repeticiones y la validación de sesiones futuras antes de modificar ambos extremos.
+Estados válidos: PENDING, IN_PROGRESS, PARTIAL, FAILED, COMPLETED, PAUSED y CANCELLED. El PUT sustituye los valores realizados, por ejemplo `{"sets":3,"reps":10,"weightKg":20}`. Entrenamientos bloquea el registro y el cierre en sesiones futuras, pausadas, canceladas o completadas. Cerrar exige al menos 80 % de ejercicios con sus series objetivo alcanzadas. Flutter usa la misma regla y la fecha de America/Guayaquil para habilitar los controles.
+
+Tras una respuesta incierta, Misiones permite consultar los ejercicios y sesiones guardados mediante `GET /api/quests`. La consulta conserva los datos que el atleta estaba editando. Un reintento de planificación conserva la clave cuando el contenido de la solicitud sigue igual.
 
 Al cerrar, aceptar el cuerpo legado con userId e isPersonalRecord, pero obtener la identidad de la sesión y calcular el récord en el servidor. El monolito devuelve texto en éxito y algunos errores. En el destino, conservar 200 al confirmar la misión y usar un mensaje que distinga recompensas pendientes. Ver [eventos](EVENTS.md).
 
@@ -96,3 +142,15 @@ Al cerrar, aceptar el cuerpo legado con userId e isPersonalRecord, pero obtener 
 En los servicios nuevos devolver al menos `{"message":"La sesión está pausada"}`. Conservar 400 para formato o datos inválidos, 401 para sesión inválida, 403 para permisos insuficientes, 404 para recurso ausente o ajeno, 409 para conflicto de estado, 429 para límites, 500 para error interno, 503 para indisponibilidad y 504 para espera agotada en el Gateway. Normalizar errores de validación de FastAPI a este formato.
 
 Ajustar los límites por operación. Para el chat, prever 90 segundos para Ollama, 100 en el Gateway y 110 en Flutter. Para escrituras con respuesta incierta, consultar el estado antes de repetir y conservar la clave de reintento cuando exista.
+
+Las preferencias y recordatorios de #16 se detallan en [NOTIFICATIONS.md](NOTIFICATIONS.md) para la integración móvil de T22.
+
+El perfil y los permisos de contexto de #18 se detallan en [ATHLETE_PROFILE.md](ATHLETE_PROFILE.md). IA consulta el contexto autorizado en cada solicitud y renueva el historial usado por el modelo cuando cambia la revisión del perfil.
+
+Los logros T19, sus condiciones y su evaluación idempotente se detallan en [ACHIEVEMENTS.md](ACHIEVEMENTS.md).
+
+Las consultas por periodo y ejercicio de T20 se detallan en [ADVANCED_STATISTICS.md](ADVANCED_STATISTICS.md). La ausencia de registros usa null/hasRecords=false; no se mezcla volumen con carga y repeticiones sin carga.
+
+El panel de Inicio/Progreso, sus fuentes, reintentos y la semántica de recompensas pendientes se describen en [SPORTS_DASHBOARD.md](SPORTS_DASHBOARD.md).
+
+La integración de ficha de Atleta, recuperación diaria, bandeja y preferencias se describe en [ATHLETE_NOTIFICATIONS.md](ATHLETE_NOTIFICATIONS.md). T22 reutiliza los contratos existentes, sin endpoints ni migraciones nuevos.

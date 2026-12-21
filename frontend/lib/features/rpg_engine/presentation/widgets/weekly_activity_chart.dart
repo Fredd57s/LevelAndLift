@@ -1,91 +1,110 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/lift_theme.dart';
+import '../../data/home_dashboard_repository.dart';
+
 class WeeklyActivityChart extends StatelessWidget {
-  final List<int> workouts;
-  const WeeklyActivityChart({super.key, required this.workouts});
+  const WeeklyActivityChart({
+    super.key,
+    required this.start,
+    required this.today,
+    required this.days,
+  });
+
+  final DateTime start;
+  final DateTime today;
+  final List<WeeklyDay> days;
+
+  static const labels = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
+
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Entrenamientos de lunes a domingo: ${workouts.join(', ')}',
-      child: ExcludeSemantics(
-        child: Column(
-          children: [
-            SizedBox(
-              height: 72,
-              width: double.infinity,
-              child: CustomPaint(painter: _ActivityPainter(workouts)),
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (var index = 0; index < 7; index++) ...[
+        if (index > 0) const SizedBox(width: 4),
+        Expanded(child: _day(index)),
+      ],
+    ],
+  );
+
+  Widget _day(int index) {
+    final date = DateTime(start.year, start.month, start.day + index);
+    final first = DateUtils.isSameDay(date, today);
+    final day = days[index];
+    final (icon, tone, state) = switch (day) {
+      WeeklyDay(:final planned, :final completed)
+          when planned > 0 && completed == planned =>
+        (Icons.check_rounded, LiftTheme.accent, 'Completado'),
+      WeeklyDay(:final completed) when completed > 0 => (
+        Icons.timelapse_rounded,
+        LiftTheme.amber,
+        'En progreso',
+      ),
+      WeeklyDay(:final planned) when planned > 0 => (
+        Icons.schedule_rounded,
+        LiftTheme.amber,
+        'Pendiente',
+      ),
+      WeeklyDay(:final paused) when paused > 0 => (
+        Icons.pause_rounded,
+        LiftTheme.accent,
+        'Pausa programada',
+      ),
+      WeeklyDay(:final cancelled) when cancelled > 0 => (
+        Icons.close_rounded,
+        LiftTheme.muted,
+        'Cancelado',
+      ),
+      _ => (Icons.remove_rounded, LiftTheme.muted, 'Sin sesión'),
+    };
+    final label =
+        '${LiftTheme.date(date)}${first ? ', hoy' : ''} · $state'
+        '${day.planned > 0 ? ' · ${day.completed} de ${day.planned}' : ''}';
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: label,
+        child: ExcludeSemantics(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: first ? const Color(0xFF40305C) : const Color(0xFF242036),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: first ? LiftTheme.violet : LiftTheme.line,
+              ),
             ),
-            const SizedBox(height: 5),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final day in ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa', 'Do'])
-                  SizedBox(
-                    width: 20,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+              child: Column(
+                children: [
+                  FittedBox(
                     child: Text(
-                      day,
-                      textAlign: TextAlign.center,
+                      labels[index],
                       style: const TextStyle(
-                        color: Color(0xFF8A34BA),
-                        fontSize: 10,
-                        fontFamily: 'HomeDisplay',
-                        height: 1.2,
+                        color: LiftTheme.muted,
+                        fontSize: 11,
                       ),
                     ),
                   ),
-              ],
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    child: Text(
+                      '${date.day}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Icon(icon, color: tone, size: 16),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
-}
-
-class _ActivityPainter extends CustomPainter {
-  final List<int> workouts;
-  _ActivityPainter(this.workouts);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-    const baseline = 39.0;
-    canvas.drawLine(
-      Offset(0, baseline),
-      Offset(size.width, baseline),
-      paint
-        ..color = const Color(0xFF76428D)
-        ..strokeWidth = 1,
-    );
-    final start = (size.width - 140) / 2;
-    final max = workouts.fold<int>(1, (a, b) => a > b ? a : b);
-    for (var i = 0; i < 7; i++) {
-      final count = i < workouts.length ? workouts[i] : 0;
-      final height = count == 0 ? 8.0 : 22.0 + 27.0 * count / max;
-      final center = start + i * 20 + 10;
-      final top = baseline - height * .62;
-      final rect = Rect.fromLTWH(center - 10, top, 20, height);
-      paint.shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFF9714D9), Color(0xFFD498EE)],
-      ).createShader(rect);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(12)),
-        paint,
-      );
-      paint.shader = null;
-      if (count > 0) {
-        final dotY = i.isEven ? top : top + height;
-        canvas.drawCircle(
-          Offset(center, dotY),
-          3,
-          paint..color = const Color(0xFFF4E3FF),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ActivityPainter oldDelegate) =>
-      oldDelegate.workouts != workouts;
 }
