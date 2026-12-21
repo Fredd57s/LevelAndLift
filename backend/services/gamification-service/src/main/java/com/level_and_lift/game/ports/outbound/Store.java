@@ -9,6 +9,7 @@ public interface Store {
     Optional<Reservation> reservation(String quest);
     void saveReservation(Reservation reservation);
     Optional<Reward> reward(String quest);
+    long pendingRewards(String user);
     void reward(String user,Completion completion,int awarded,boolean record);
     boolean missed(String user,LocalDate day);
     void markMissed(String user,LocalDate day,boolean penalized);

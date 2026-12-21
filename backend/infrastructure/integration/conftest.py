@@ -1,7 +1,5 @@
 import pytest
 
-from isolated_stack import isolated_stack
-
 
 def pytest_addoption(parser):
     parser.addoption("--real-ollama", action="store_true", help="Run the smoke test against Ollama on loopback")
@@ -9,5 +7,7 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope="session")
 def stack():
+    from isolated_stack import isolated_stack
+
     with isolated_stack() as test_stack:
         yield test_stack

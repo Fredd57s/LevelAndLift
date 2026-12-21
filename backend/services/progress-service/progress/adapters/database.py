@@ -5,7 +5,7 @@ import hashlib
 import psycopg2
 from psycopg2.extras import RealDictCursor, Json
 from psycopg2.pool import ThreadedConnectionPool
-from progress.core.model import Session, Failure, uid
+from progress.core.model import Session, Failure, uid, ZONE
 
 class Database:
     def __init__(self, url: str):
@@ -43,6 +43,17 @@ class Database:
                 cur.execute("SELECT user_id FROM progress_users WHERE user_id=%s FOR UPDATE", (user,))
             yield PgRepository(conn, user)
 
+    def history(self, user, start, end):
+        uid(user)
+        with self.connection() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT snapshot FROM progress_sessions WHERE user_id=%s AND
+                (scheduled_date BETWEEN %s AND %s OR completed_date BETWEEN %s AND %s)
+                ORDER BY quest_id LIMIT 10001""", (user, start, end, start, end))
+            rows = cur.fetchall()
+            if len(rows) > 10000:
+                raise Failure(400, "Demasiadas sesiones para este rango; selecciona un periodo menor")
+            return [Session.parse(row["snapshot"], user) for row in rows]
+
     def users(self):
         with self.connection() as conn, conn.cursor() as cur:
             cur.execute("SELECT user_id FROM progress_users ORDER BY user_id")
@@ -50,6 +61,7 @@ class Database:
 
     def health(self):
         with self.connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT completed_date FROM progress_sessions WHERE FALSE")
             for table in ("progress_users", "progress_sessions", "progress_pauses", "progress_inbox",
                           "progress_outbox", "progress_reviewed_days", "progress_alerts"):
                 cur.execute(f"SELECT 1 FROM {table} WHERE FALSE")
@@ -92,11 +104,12 @@ class PgRepository:
     def put_session(self, session):
         if session.user_id != self.user:
             raise Failure(409, "Proyección de otro usuario")
-        changed = self.execute("""INSERT INTO progress_sessions(quest_id,user_id,revision,scheduled_date,status,snapshot)
-            VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(quest_id) DO UPDATE SET
-            revision=EXCLUDED.revision,scheduled_date=EXCLUDED.scheduled_date,status=EXCLUDED.status,snapshot=EXCLUDED.snapshot
+        changed = self.execute("""INSERT INTO progress_sessions(quest_id,user_id,revision,scheduled_date,status,snapshot,completed_date)
+            VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(quest_id) DO UPDATE SET
+            revision=EXCLUDED.revision,scheduled_date=EXCLUDED.scheduled_date,status=EXCLUDED.status,snapshot=EXCLUDED.snapshot,completed_date=EXCLUDED.completed_date
             WHERE progress_sessions.user_id=EXCLUDED.user_id""",
-            (session.quest_id, session.user_id, session.revision, session.scheduled_date, session.status, Json(session.wire())))
+            (session.quest_id, session.user_id, session.revision, session.scheduled_date, session.status, Json(session.wire()),
+             session.completed_at.astimezone(ZONE).date() if session.completed_at else None))
         if changed != 1:
             raise Failure(409, "Misión de otro usuario")
 

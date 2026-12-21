@@ -1,6 +1,6 @@
 # Gamificación — issue #14
 
-Servicio Java 21 / Spring Boot en 8083. Extrae el perfil RPG del monolito: nivel, XP residual, HP, rango, récords, recuperación y copia del cumplimiento de T15. El núcleo y los puertos no importan Spring, JDBC ni RabbitMQ. Los adaptadores resuelven HTTP, PostgreSQL y mensajería. No modifica Flutter, el emisor de autenticación ni el modo actual de enrutamiento.
+Servicio Java 21 / Spring Boot en 8083. Extrae el perfil RPG del monolito: nivel, XP residual, HP, rango, récords, recuperación y copia del cumplimiento de T15. El núcleo y los puertos no importan Spring, JDBC ni RabbitMQ. Los adaptadores resuelven HTTP, PostgreSQL y mensajería. T19 incorpora catálogo de logros, persistencia y consulta para Flutter, conservando el emisor de autenticación y el modo de enrutamiento.
 
 ## Reglas conservadas
 
@@ -102,3 +102,11 @@ Las integraciones ejecutan T13, Gateway, PostgreSQL y RabbitMQ reales. La suite 
 ## Integración de eventos #17
 
 La topología/versiones se leen del recurso generado desde [el contrato común y su guía de operación](../../infrastructure/rabbitmq/README.md). La verificación conjunta de reinicio tras commit sin ack, fallidos observables y replay dirigido se ejecuta desde `backend/infrastructure/rabbitmq/scripts/verify.ps1`. Las cabeceras antiguas de reintento se conservan junto con el diagnóstico uniforme de #17.
+
+## Logros T19
+
+Se implementan Primera misión, Primer récord, Constancia y De vuelta. Se evalúan dentro de la transacción del evento, usando evidencia de misiones liquidadas, proyecciones de Progreso y pausas/reanudaciones de T03. Las insignias no añaden XP ni HP. El catálogo completo con fecha, condición y progreso se ofrece por `GET /api/player/achievements`, protegido por la sesión del dueño.
+
+V3 añade las tablas de logros y pausas verificadas. Aplicar con la cuenta de migración antes de arrancar el rol de aplicación con `GAMIFICATION_RUN_MIGRATIONS=false`. Los nuevos bindings de Gamificación son `training.paused` y `training.resumed`; los declara el consumidor actualizado o el comando `event-topology topology apply`. No hay cambios en el formato v1 ni nuevas credenciales.
+
+Las fechas y el mínimo de pausa se definen por America/Guayaquil. Un logro solo se desbloquea una vez y conserva la primera fecha de confirmación. No se inventan logros de importaciones históricas. [Contrato y condiciones completas](../../../docs/contracts/ACHIEVEMENTS.md).

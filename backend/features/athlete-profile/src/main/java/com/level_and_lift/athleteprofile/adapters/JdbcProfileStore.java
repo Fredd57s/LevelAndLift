@@ -25,8 +25,10 @@ public final class JdbcProfileStore implements ProfileStore {
             SportsProfile current = jdbc.queryForObject("SELECT * FROM athlete_sports_profiles WHERE owner_id = ? FOR UPDATE", this::map, draft.ownerId());
             if (current.version() != draft.version()) throw new ProfileConflict();
             Instant now = Instant.now();
-            jdbc.update("UPDATE athlete_sports_profiles SET version = version + 1, goal = ?, experience = ?, available_days = ?, minutes_per_session = ?, equipment = ?, shared_fields = ?, updated_at = ? WHERE owner_id = ?",
-                draft.goal(), draft.experience(), json.writeValueAsString(draft.availableDays()), draft.minutesPerSession(), json.writeValueAsString(draft.equipment()), json.writeValueAsString(draft.sharedFields()), Timestamp.from(now), draft.ownerId());
+            jdbc.update("UPDATE athlete_sports_profiles SET version = version + 1, goal = ?, experience = ?, available_days = ?, minutes_per_session = ?, equipment = ?, training_adaptations = ?, training_adaptation_notes = ?, shared_fields = ?, updated_at = ? WHERE owner_id = ?",
+                draft.goal(), draft.experience(), json.writeValueAsString(draft.availableDays()), draft.minutesPerSession(),
+                json.writeValueAsString(draft.equipment()), json.writeValueAsString(draft.trainingAdaptations()),
+                draft.trainingAdaptationNotes(), json.writeValueAsString(draft.sharedFields()), Timestamp.from(now), draft.ownerId());
             return find(draft.ownerId());
         });
     }
@@ -34,7 +36,11 @@ public final class JdbcProfileStore implements ProfileStore {
         Timestamp timestamp = rs.getTimestamp("updated_at");
         return new SportsProfile(rs.getString("owner_id"), rs.getLong("version"), rs.getString("goal"), rs.getString("experience"),
             json.readValue(rs.getString("available_days"), new TypeReference<List<Integer>>() {}), (Integer)rs.getObject("minutes_per_session"),
-            json.readValue(rs.getString("equipment"), new TypeReference<List<String>>() {}), json.readValue(rs.getString("shared_fields"), new TypeReference<List<String>>() {}), timestamp == null ? null : timestamp.toInstant());
+            json.readValue(rs.getString("equipment"), new TypeReference<List<String>>() {}),
+            json.readValue(rs.getString("training_adaptations"), new TypeReference<List<String>>() {}),
+            rs.getString("training_adaptation_notes"),
+            json.readValue(rs.getString("shared_fields"), new TypeReference<List<String>>() {}),
+            timestamp == null ? null : timestamp.toInstant());
     }
     public static final class ProfileConflict extends RuntimeException {}
 }

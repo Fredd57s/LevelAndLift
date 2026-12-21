@@ -285,5 +285,87 @@ class Integration(unittest.TestCase):
         try:self.assertEqual(503,self.http.get(self.url+"/health").status_code)
         finally:self.stop_container("start","PROGRESS_TEST_PG_CONTAINER")
         wait(lambda:self.http.get(self.url+"/health").status_code==200)
+        wait(lambda:self.http.get(self.auth_url+"/health").status_code==200)
+        wait(lambda:self.http.get(self.game_url+"/health").status_code==200)
+        # Recover every service and reset the separate direct-test pool after the shared outage.
+        self.db.close();self.db.open()
+
+    def test_14_analytics_known_range_matches_history_and_chart_and_is_owned(self):
+        a,h=self.register();b,bh=self.register();user=a["id"]
+        start=date(2026,1,1);end=date(2026,1,31)
+        for d,weight in ((date(2026,1,5),10),(date(2026,1,12),20)):
+            root=envelope("training.completed",user,payload(d,"COMPLETED",weight=weight,name="Press"))
+            self.consume(root);self.consume(root)
+            self.consume({**root,"eventId":str(uuid4())})
+        self.consume(envelope("training.completed",b["id"],payload(date(2026,1,5),"COMPLETED",weight=500,name="Press")))
+        before=self.count("progress_outbox","data->>'userId'=%s",(user,))
+        params={"start":start.isoformat(),"end":end.isoformat(),"exercise":"press","limit":1,"userId":b["id"]}
+        r=self.http.get(self.edge+"/api/progression/analytics",params=params,headers={**h,"X-User-Id":b["id"]})
+        self.assertEqual(200,r.status_code,r.text);result=r.json()
+        self.assertEqual(900,result["summary"]["volumeKgReps"]);self.assertEqual(20,result["summary"]["maxWeightKg"])
+        self.assertEqual(900,sum(p["volumeKgReps"] or 0 for p in result["series"]))
+        self.assertEqual(2,result["history"]["total"]);self.assertEqual(1,len(result["history"]["items"]))
+        self.assertEqual(100,result["summary"]["compliance"]["percentage"])
+        self.assertIn("no-store",r.headers["cache-control"])
+        self.assertEqual(before,self.count("progress_outbox","data->>'userId'=%s",(user,)))
+        params["offset"]=1
+        page=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertEqual(result["summary"],page["summary"]);self.assertEqual(result["series"],page["series"])
+        foreign=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=bh).json()
+        self.assertEqual(15000,foreign["summary"]["volumeKgReps"])
+        self.assertEqual(401,self.http.get(self.url+"/api/progression/analytics",params=params).status_code)
+        self.assertEqual(204,self.http.post(self.edge+"/api/auth/logout",headers=h).status_code)
+        self.assertEqual(401,self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).status_code)
+
+    def test_15_analytics_no_data_zero_load_and_business_midnight(self):
+        a,h=self.register();user=a["id"]
+        params={"start":"2026-01-01","end":"2026-01-31","groupBy":"month"}
+        empty=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertFalse(empty["hasRecords"]);self.assertIsNone(empty["summary"]["volumeKgReps"])
+        p=payload(date(2026,1,31),"COMPLETED",weight=0,reps=12,name="Flexión");p["completedAt"]="2026-02-01T04:59:59Z"
+        self.consume(envelope("training.completed",user,p))
+        zero=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertTrue(zero["hasRecords"]);self.assertEqual(36,zero["summary"]["bodyweightRepetitions"])
+        self.assertIsNone(zero["summary"]["maxWeightKg"]);self.assertEqual("2026-01-31",zero["history"]["items"][0]["completedOn"])
+        self.assertEqual(date(2026,1,31),self.sql("SELECT completed_date FROM progress_sessions WHERE quest_id=%s",(p["questId"],))[0]["completed_date"])
+        params.update(start="2026-02-01",end="2026-02-28")
+        following=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertFalse(following["hasRecords"]);self.assertEqual("2026-01-01",following["comparison"]["start"])
+        for invalid in ({"start":"bad"},{"end":"2025-01-01"},{"groupBy":"day"},{"limit":0},{"exercise":""}):
+            r=self.http.get(self.edge+"/api/progression/analytics",params={**params,**invalid},headers=h)
+            self.assertEqual(400,r.status_code,r.text)
+
+    def test_16_analytics_known_and_unknown_exercise_membership(self):
+        a,h=self.register();user=a["id"];catalog=str(uuid4())
+        done=payload(date(2026,1,5),"COMPLETED",name="Press");done["exercises"][0]["catalogId"]=catalog
+        self.consume(envelope("training.completed",user,done))
+        pending=payload(date(2026,1,6));pending["exercises"]=[{"name":"Press","catalogId":catalog,"sets":0,"reps":0,"weightKg":0,"targetSets":3}]
+        self.consume(envelope("training.scheduled",user,pending))
+        params={"start":"2026-01-01","end":"2026-01-31","catalogId":catalog}
+        result=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertEqual(50,result["summary"]["compliance"]["percentage"])
+        self.assertEqual(1,result["summary"]["recordCount"])
+        self.consume(envelope("training.scheduled",user,payload(date(2026,1,7))))
+        incomplete=self.http.get(self.edge+"/api/progression/analytics",params=params,headers=h).json()
+        self.assertIsNone(incomplete["summary"]["compliance"]["percentage"])
+        self.assertFalse(incomplete["summary"]["compliance"]["coverageComplete"])
+        self.assertTrue(incomplete["hasRecords"])
+
+    def test_17_analytics_migration_backfills_local_date_and_preserves_snapshot(self):
+        owner=str(uuid4());schema="analytics20_"+uuid4().hex
+        self.sql(f"CREATE SCHEMA {schema}")
+        url=ENV["PROGRESS_TEST_DB_URL"]+f"&options=-csearch_path%3D{schema}"
+        migrate(url,target=1)
+        p=payload(date(2026,1,31),"COMPLETED");p["completedAt"]="2026-02-01T04:59:59Z"
+        snapshot=Session.parse(p,owner).wire()
+        with psycopg2.connect(url) as c,c.cursor() as cur:
+            cur.execute("INSERT INTO progress_users(user_id) VALUES(%s)",(owner,))
+            cur.execute("INSERT INTO progress_sessions(quest_id,user_id,revision,scheduled_date,status,snapshot) VALUES(%s,%s,1,%s,'COMPLETED',%s)",
+                        (p["questId"],owner,date(2026,1,31),Json(snapshot)))
+        migrate(url);migrate(url)
+        row=self.sql(f"SELECT completed_date,snapshot FROM {schema}.progress_sessions")[0]
+        self.assertEqual(date(2026,1,31),row["completed_date"])
+        self.assertEqual(snapshot,row["snapshot"])
+
 
 if __name__=="__main__":unittest.main(verbosity=2)

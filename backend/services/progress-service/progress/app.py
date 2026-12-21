@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from progress.core.model import Failure, uid
 from progress.core.service import ProgressService
+from progress.core.analytics import AnalyticsService, AnalyticsQuery
 from progress.adapters.config import Settings
 from progress.adapters.database import Database, migrate
 from progress.adapters.remote import Remote
@@ -22,6 +23,7 @@ def create_app(settings=None):
     remote = Remote(settings)
     clock = lambda: datetime.now(timezone.utc)
     service = ProgressService(database.uow, remote, clock)
+    analytics = AnalyticsService(database.history, clock)
     workers = Workers(settings, database, service, clock)
 
     @asynccontextmanager
@@ -85,6 +87,14 @@ def create_app(settings=None):
                 suggestions = repo.cached_suggestions()
             available = False
         return {**result, "suggestions": suggestions, "aiAvailable": available}
+
+    @app.get("/api/progression/analytics")
+    def exercise_analytics(request: Request, start: str, end: str, groupBy: str = "week",
+                           exercise: str | None = None, catalogId: str | None = None,
+                           limit: int = 50, offset: int = 0):
+        owner = user(request)
+        query = AnalyticsQuery.parse(start, end, groupBy, exercise, catalogId, limit, offset)
+        return JSONResponse(analytics.read(owner, query), headers={"Cache-Control": "no-store"})
 
     @app.get("/internal/progress/compliance/{user_id}")
     def projection(user_id: str, request: Request):

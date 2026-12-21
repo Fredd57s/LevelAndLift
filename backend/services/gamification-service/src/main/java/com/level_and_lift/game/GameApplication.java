@@ -22,6 +22,8 @@ public class GameApplication {
     @Bean Store store(JdbcTemplate jdbc,ObjectMapper json){return new JdbcStore(jdbc,json);}
     @Bean Transactions transactions(PlatformTransactionManager manager){var template=new TransactionTemplate(manager);return new Transactions(){public <T>T required(java.util.function.Supplier<T> work){return template.execute(status->work.get());}};}
     @Bean RemoteServices remoteServices(@Value("${game.auth-url}")String auth,@Value("${game.training-url}")String training,@Value("${game.progress-url}")String progress,@Value("${game.internal-token:}")String secret,ObjectMapper json,EventCodec codec){return new RemoteServices(auth,training,progress,secret,json,codec);}
-    @Bean Gamification game(Store store,Transactions tx,ProgressStatus progress,Clock clock){return new GameService(store,tx,progress,clock);}
+    @Bean AchievementStore achievementStore(JdbcTemplate jdbc){return new com.level_and_lift.game.adapters.persistence.JdbcAchievementStore(jdbc);}
+    @Bean AchievementService achievementService(AchievementStore store,Clock clock){return new AchievementService(store,clock);}
+    @Bean Gamification game(Store store,Transactions tx,ProgressStatus progress,Clock clock,AchievementService achievements){return new GameService(store,tx,progress,clock,achievements);}
     @Bean ReservationReconciler reconciler(Store store,Gamification game,TrainingStatus training,Clock clock){return new ReservationReconciler(store,game,training,clock);}
 }

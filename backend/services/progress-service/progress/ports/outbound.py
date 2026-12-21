@@ -35,3 +35,7 @@ class Identity(Protocol):
 
 class Suggestions(Protocol):
     def recent(self, user_id: str) -> list[dict]: ...
+
+
+class AnalyticsHistory(Protocol):
+    def __call__(self, user: str, start: date, end: date) -> list[Session]: ...

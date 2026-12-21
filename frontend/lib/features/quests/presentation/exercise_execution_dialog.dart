@@ -98,6 +98,7 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
               Text(
                 'Objetivo: ${widget.exercise['targetSets']} × ${widget.exercise['targetReps']} · ${widget.exercise['targetWeightKg']} kg',
               ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _sets,
                 enabled: !_saving,
@@ -110,6 +111,7 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
                   return n == null || n < 0 || n > 100 ? 'Entre 0 y 100' : null;
                 },
               ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _reps,
                 enabled: !_saving,
@@ -122,6 +124,7 @@ class _ExerciseExecutionDialogState extends State<ExerciseExecutionDialog> {
                       : null;
                 },
               ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _weight,
                 enabled: !_saving,

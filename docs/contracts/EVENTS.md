@@ -36,8 +36,8 @@ La versión 1 permite agregar campos opcionales. Un cambio que elimine campos, c
 | training.scheduled | training-service | Progreso, Notificaciones | questId, revision, scheduledDate, status, title |
 | training.rescheduled | training-service | Progreso, Notificaciones | questId, revision, originalScheduledDate, scheduledDate, status, title |
 | training.cancelled | training-service | Progreso, Notificaciones | questId, revision, scheduledDate |
-| training.paused | training-service | Progreso, Notificaciones | pauseId, start, end, reason, sessions |
-| training.resumed | training-service | Progreso, Notificaciones | pauseId, resumedOn, sessions |
+| training.paused | training-service | Gamificación, Progreso, Notificaciones | pauseId, start, end, reason, sessions |
+| training.resumed | training-service | Gamificación, Progreso, Notificaciones | pauseId, resumedOn, sessions |
 | training.completed | training-service | Gamificación, Progreso, Notificaciones | Campos del ejemplo, con resultados realizados |
 | progress.missed | progress-service | Gamificación | scheduledDate, una vez por atleta y día incumplido |
 | progress.compliance | progress-service | Gamificación | revision por usuario y objeto compliance del resumen |
@@ -83,3 +83,7 @@ El [contrato de Notificaciones](NOTIFICATIONS.md) define las claves de bandeja, 
 ## Integración de #17
 
 La [topología y guía de operación](../../backend/infrastructure/rabbitmq/README.md) centraliza rutas/versiones y documenta diagnósticos, reintentos, inspección y replay dirigido. Los tres consumidores utilizan recursos locales generados desde topology.json y ejecutan el mismo corpus de validación. Se conservan las colas existentes y las claves de inbox/negocio; el acuse sucede tras commit o transferencia confirmada.
+
+T19 utiliza los eventos existentes de pausa/reanudación para verificar el regreso deportivo. Las reglas y el tratamiento de eventos desordenados están en [ACHIEVEMENTS.md](ACHIEVEMENTS.md). No se añade un evento de desbloqueo ni una recompensa extra en esta issue.
+
+T20 añade `exercises` (snapshot con catalogId cuando existe, resultados y targetSets) a scheduled/rescheduled/cancelled de T03. Es un campo adicional del sobre v1 existente para conservar la pertenencia del ejercicio antes del cierre. No añade tipos, bindings ni destinatarios.

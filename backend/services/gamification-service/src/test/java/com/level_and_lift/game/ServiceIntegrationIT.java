@@ -147,4 +147,85 @@ class ServiceIntegrationIT {
         consume(e);assertEquals(2,game.stats(user).level());assertEquals(5,game.stats(user).xp());assertEquals(1,scalar("SELECT COUNT(*) FROM game_rewards WHERE quest_id=?",q));
     }
 
+
+    int awards(String user,String code){return scalar("SELECT COUNT(*) FROM game_achievements WHERE user_id=? AND code=?",user,code);}
+    Map<String,Object> pauseEvent(String user,String pauseId,LocalDate start,LocalDate end,Instant occurredAt){
+        var data=new HashMap<String,Object>();data.put("pauseId",pauseId);data.put("start",start.toString());data.put("end",end==null?null:end.toString());data.put("reason","AGENDA");data.put("sessions",List.of());
+        var event=event("training.paused",user,data);event.put("occurredAt",occurredAt.toString());return event;
+    }
+    Map<String,Object> resumeEvent(String user,String pauseId,Instant occurredAt){
+        var event=event("training.resumed",user,Map.of("pauseId",pauseId,"resumedOn",occurredAt.atZone(Model.ZONE).toLocalDate().toString(),"sessions",List.of()));event.put("occurredAt",occurredAt.toString());return event;
+    }
+    @Test @Order(13) void ownedAchievementApiAndFirstRecordUseConfirmedResults()throws Exception{
+        var a=register();var b=register();String user=id(a),quest=UUID.randomUUID().toString();
+        assertEquals(401,call(edge,"GET","/api/player/achievements",null,null,false).statusCode());
+        var initial=call(edge,"GET","/api/player/achievements?userId="+id(b),token(a),null,false);assertEquals(200,initial.statusCode());assertEquals(0,((Number)map(initial).get("unlocked")).intValue());assertTrue(initial.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        reserve(user,quest);var completion=completed(user,quest,100,10);consume(completion);
+        assertEquals(1,awards(user,"FIRST_MISSION"));assertEquals(0,awards(user,"FIRST_RECORD"));
+        var saved=game.achievements(user);var retry=new HashMap<>(completion);retry.put("eventId",UUID.randomUUID().toString());consume(retry);consume(completion);assertEquals(saved,game.achievements(user));
+        String second=UUID.randomUUID().toString();reserve(user,second);consume(completed(user,second,100,11));assertEquals(1,awards(user,"FIRST_RECORD"));assertEquals(2,game.achievements(user).unlocked());assertEquals(0,game.achievements(id(b)).unlocked());
+        assertEquals(0,((Number)map(call(edge,"GET","/api/player/achievements?userId="+user,token(b),null,false)).get("unlocked")).intValue());
+        assertTrue(game.achievements(user).achievements().stream().allMatch(x->!x.condition().isBlank() && (!x.unlocked() || x.unlockedAt()!=null && x.unlockedOn()!=null)));
+    }
+    @Test @Order(14) void streakBoundaryRepeatedAndStaleEventsUnlockOnce()throws Exception{
+        var a=register();String user=id(a);long revision=0;
+        for(int days:new int[]{6,7,8}) {
+            var summary=new Compliance(days,days,0,0,0,0,0,0);
+            var e=event("progress.compliance",user,Map.of("revision",++revision,"compliance",summary));consume(e);consume(e);
+            assertEquals(days>=7?1:0,awards(user,"CONSISTENCY_7"));
+        }
+        var original=game.achievements(user);
+        consume(event("progress.compliance",user,Map.of("revision",1,"compliance",Compliance.empty())));
+        assertEquals(original,game.achievements(user));
+        consume(event("progress.compliance",user,Map.of("revision",4,"compliance",new Compliance(0,8,0,0,0,0,0,0))));assertEquals(1,awards(user,"CONSISTENCY_7"));
+    }
+    @Test @Order(15) void rabbitPauseAndResumeCanArriveAfterCompletionAndInReverseOrder()throws Exception{
+        var a=register();String user=id(a),quest=UUID.randomUUID().toString(),pause=UUID.randomUUID().toString();var today=LocalDate.now(Model.ZONE);
+        reserve(user,quest);consume(completed(user,quest,100,10));assertEquals(0,awards(user,"COMEBACK"));
+        var resumed=resumeEvent(user,pause,today.minusDays(1).atTime(12,0).atZone(Model.ZONE).toInstant());publish(resumed);await(()->scalar("SELECT COUNT(*) FROM game_inbox WHERE event_id=?",resumed.get("eventId"))==1,20);assertEquals(0,awards(user,"COMEBACK"));
+        var paused=pauseEvent(user,pause,today.minusDays(2),null,today.minusDays(2).atTime(12,0).atZone(Model.ZONE).toInstant());publish(paused);await(()->awards(user,"COMEBACK")==1,20);
+        var before=game.achievements(user);paused.put("eventId",UUID.randomUUID().toString());consume(paused);consume(resumed);assertEquals(before,game.achievements(user));
+    }
+    @Test @Order(16) void finitePauseEndAndBusinessMidnightAreExactBoundaries()throws Exception{
+        var a=register();String user=id(a),pause=UUID.randomUUID().toString();var end=LocalDate.now(Model.ZONE).minusDays(1);
+        consume(pauseEvent(user,pause,end,end,end.atTime(8,0).atZone(Model.ZONE).toInstant()));
+        Instant boundary=end.plusDays(1).atStartOfDay(Model.ZONE).toInstant();
+        for(int n=0;n<2;n++){
+            String quest=UUID.randomUUID().toString();reserve(user,quest);var e=completed(user,quest,10,10);var data=new HashMap<String,Object>((Map<String,Object>)e.get("data"));
+            Instant time=n==0?boundary.minusSeconds(1):boundary;data.put("scheduledDate",time.atZone(Model.ZONE).toLocalDate().toString());data.put("completedAt",time.toString());e.put("data",data);consume(e);assertEquals(n,awards(user,"COMEBACK"));
+        }
+    }
+    @Test @Order(17) void awardFailureRollsBackRewardPlayerReservationAndInbox()throws Exception{
+        var a=register();String user=id(a),quest=UUID.randomUUID().toString();reserve(user,quest);var e=completed(user,quest,100,10);
+        Model.uuid(user);
+        jdbc.execute("ALTER TABLE game_achievements ADD CONSTRAINT achievements_test_failure CHECK(user_id<>'"+user+"' OR code<>'FIRST_MISSION')");
+        try { assertThrows(RuntimeException.class,()->consume(e)); }
+        finally { jdbc.execute("ALTER TABLE game_achievements DROP CONSTRAINT achievements_test_failure"); }
+        assertEquals(0,scalar("SELECT COUNT(*) FROM game_rewards WHERE quest_id=?",quest));assertEquals(0,scalar("SELECT COUNT(*) FROM game_inbox WHERE event_id=?",e.get("eventId")));assertEquals(0,game.stats(user).xp());assertEquals("AUTHORIZED",app.getBean(Store.class).reservation(quest).orElseThrow().status());assertEquals(0,game.achievements(user).unlocked());
+        consume(e);assertEquals(1,game.achievements(user).unlocked());
+    }
+    @Test @Order(18) void awardsSurviveRestartAndLogoutRevokesAccess()throws Exception{
+        var a=register();String user=id(a),quest=UUID.randomUUID().toString();reserve(user,quest);consume(completed(user,quest,100,10));var before=game.achievements(user);
+        int port=URI.create(direct).getPort();app.close();startGame(port);assertEquals(before,game.achievements(user));
+        assertEquals(200,call(edge,"GET","/api/player/achievements",token(a),null,false).statusCode());assertEquals(204,call(edge,"POST","/api/auth/logout",token(a),null,false).statusCode());assertEquals(401,call(edge,"GET","/api/player/achievements",token(a),null,false).statusCode());
+    }
+    @Test @Order(19) void pendingRewardSummaryIsOwnedReadOnlyAndTracksSettlement()throws Exception{
+        var a=register();var b=register();String user=id(a),quest=UUID.randomUUID().toString();
+        assertEquals(401,call(edge,"GET","/api/player/rewards",null,null,false).statusCode());
+        reserve(user,quest);
+        int before=scalar("SELECT COUNT(*) FROM game_outbox WHERE data_json::jsonb->>'userId'=?",user);
+        var pending=call(edge,"GET","/api/player/rewards?userId="+id(b),token(a),null,false);
+        assertEquals(200,pending.statusCode());assertEquals(1,((Number)map(pending).get("pendingCount")).intValue());
+        assertTrue(pending.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        assertEquals(before,scalar("SELECT COUNT(*) FROM game_outbox WHERE data_json::jsonb->>'userId'=?",user));
+        assertEquals(0,((Number)map(call(edge,"GET","/api/player/rewards?userId="+user,token(b),null,false)).get("pendingCount")).intValue());
+        var event=completed(user,quest,100,10);consume(event);consume(event);
+        assertEquals(0,((Number)map(call(edge,"GET","/api/player/rewards",token(a),null,false)).get("pendingCount")).intValue());
+        assertEquals(100,game.stats(user).xp());
+        String released=UUID.randomUUID().toString();reserve(user,released);game.release(user,released);
+        assertEquals(0,game.rewards(user).pendingCount());
+        assertEquals(204,call(edge,"POST","/api/auth/logout",token(a),null,false).statusCode());
+        assertEquals(401,call(direct,"GET","/api/player/rewards",token(a),null,false).statusCode());
+    }
+
 }
